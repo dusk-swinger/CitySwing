@@ -63,7 +63,10 @@ canvas#gl{display:block;position:fixed;inset:0;width:100%;height:100%}
 #over .card{max-width:450px;width:100%;text-align:center;color:#3a1d14}
 #over h1{font-size:46px;line-height:1.05;margin:0 0 6px;color:#fff;text-shadow:0 3px 0 #c24a1f}
 #over ul{text-align:left;background:rgba(255,255,255,.78);border-radius:14px;padding:12px 14px 12px 30px;margin:0 0 16px;font-size:14.5px}
-#go{font:inherit;font-weight:800;color:#fff;background:#c24a1f;border:2px solid #fff;border-radius:14px;font-size:20px;padding:0 34px;min-height:54px;cursor:pointer}
+#goStory{font:inherit;font-weight:800;color:#fff;background:#1f8f5f;border:2px solid #fff;border-radius:14px;font-size:20px;padding:0 34px;min-height:54px;cursor:pointer;min-width:240px}
+#capt{right:calc(max(16px,env(safe-area-inset-right)) + 100px);bottom:calc(max(22px,env(safe-area-inset-bottom)) + 200px);width:72px;height:72px;font-size:12px;background:radial-gradient(circle at 35% 30%,#ffe6a8,#e0a52c 60%,#8a5a10);display:none}
+#fade{position:fixed;inset:0;z-index:8;background:#0c1222;color:#fff;display:grid;place-items:center;font-size:20px;font-weight:800;opacity:0;pointer-events:none;transition:opacity .5s;padding:20px;text-align:center}
+#go{min-width:240px;font:inherit;font-weight:800;color:#fff;background:#c24a1f;border:2px solid #fff;border-radius:14px;font-size:20px;padding:0 34px;min-height:54px;cursor:pointer}
 #msg{font-size:15px;margin:8px 0 0}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
@@ -76,10 +79,12 @@ canvas#gl{display:block;position:fixed;inset:0;width:100%;height:100%}
   <div><small>ぶき</small><span id="wname"></span></div>
   <div><small>スコア</small><span id="score">0</span></div>
   <div id="coop" style="color:#7fe0ff"></div>
+  <div id="storyHud" style="color:#ffd23a;display:none"></div>
 </div>
 <div id="mapWrap">
   <canvas id="mini" width="236" height="236" aria-label="ちず（タップで おおきく）"></canvas>
   <button class="sbtn" id="bagBtn" type="button">アイテム</button>
+  <button class="sbtn" id="allyBtn" type="button">なかま</button>
 </div>
 <div id="slow"></div>
 <div id="toast"></div>
@@ -90,12 +95,14 @@ canvas#gl{display:block;position:fixed;inset:0;width:100%;height:100%}
 <div id="jump" class="act" role="button" aria-label="ジャンプ">ジャンプ</div>
 <div id="stop" class="act" role="button" aria-label="ストップ">ストップ</div>
 <div id="grab" class="act" role="button" aria-label="はりつく">はりつく</div>
+<div id="capt" class="act" role="button" aria-label="つかまえる">つかまえる</div>
+<div id="fade"></div>
 <div id="panel"><div class="card"><div class="ph"><h2 id="ptitle"></h2><button class="sbtn" id="pclose" type="button">とじる</button></div><div id="pbody"></div></div></div>
 <div id="over">
   <div class="card">
     <h1>シティスイング</h1>
     
-    <button id="go" type="button">スタート</button>
+    <div style="display:flex;flex-direction:column;gap:12px;align-items:center"><button id="goStory" type="button">ストーリー</button><button id="go" type="button" style="background:#555268">フリー（まち）</button></div>
     <p id="msg">よみこみちゅう…</p>
   </div>
 </div>
@@ -138,6 +145,8 @@ try {
     if (typeof s.name === 'string') save.name = s.name.slice(0, 12);
     if (Number.isInteger(s.hair)) save.hair = clamp(s.hair, 0, 7);
     if (Number.isInteger(s.outfit)) save.outfit = clamp(s.outfit, 0, 7);
+    if (s.story && typeof s.story === 'object') save.story = s.story;
+    if (Array.isArray(s.allies)) save.allies = s.allies.filter(k => Number.isInteger(k) && k >= 0 && k < 15).slice(0, 15);
     if (Number.isInteger(s.clothColor)) save.clothColor = clamp(s.clothColor, 0, 7);
     if (Number.isInteger(s.hairColor)) save.hairColor = clamp(s.hairColor, 0, 7);
     if (s.gk === true) save.gk = true;
@@ -156,6 +165,7 @@ const ITEMS = {
   crystal: { name: 'けっしょう', desc: 'アイテムボックスから でる こうせき', sell: 30 },
 };
 const WEAPONS = {
+  shinwa:  { name: 'しんわの そうけん', dmg: 6, radius: 9, time: 0.3, cd: 0.18, hits: 2, dual: true, len: 1.9, wid: 0.09, color: 0xfff2c0, glow: 0xffc02a, arc: 0xffe08a, fx: 'spark', note: 'すべての しまを すくった あかし。さいきょうの そうけん' },
   dual:    { name: 'にとうりゅう', dmg: 1, radius: 5, time: 0.34, cd: 0.22, hits: 2, dual: true, len: 1.5, wid: 0.08, color: 0xe8eef5, glow: 0x000000, arc: 0x9ff3ff, note: 'りょうてに ふつうの けん。1かいで 2かい きる' },
   iron:    { name: 'てつの けん', dmg: 1, radius: 5, time: 0.38, cd: 0.28, hits: 1, len: 1.5, wid: 0.08, color: 0xe8eef5, glow: 0x000000, arc: 0x9ff3ff, note: 'はじめの けん' },
   great:   { name: 'はがねの たいけん', dmg: 2, radius: 6.5, time: 0.5, cd: 0.4, hits: 1, len: 2.3, wid: 0.17, color: 0xb8c2cc, glow: 0x000000, arc: 0xdfe8ff, note: 'おもいが いちげきが つよい', cost: { gold: 150, scrap: 6, core: 1 } },
@@ -224,6 +234,7 @@ let W = WEAPONS[save.weapon];
 // ============ 街のデータ ============
 const CELL = 50, ROAD = 16, R = 5;
 // ---- ワイヤーの けんきゅう モード：まち・みせ・ひと・てきを いったん なくして、スイングだけを ためす ----
+let STORY = false, extraBoxes = []; // ストーリーモード・ふねなどの あたり
 const LAB = false; // まち・みせ・ひと・てきを もどした（true で けんきゅう モード）
 // ---- やま と うみ ----
 function vnoise(x, z, sd) {
@@ -235,6 +246,7 @@ function vnoise(x, z, sd) {
 function fbm(x, z, sd) { return vnoise(x, z, sd) * 0.6 + vnoise(x * 2.1, z * 2.1, sd + 1) * 0.28 + vnoise(x * 4.3, z * 4.3, sd + 2) * 0.12; }
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 function mtnH(x, z) {
+  if (STORY) return storyMtn(x, z);
   if (LAB) return 0;
   const far = smooth(170, 300, Math.hypot(x, z));
   if (far <= 0) return 0;
@@ -242,6 +254,7 @@ function mtnH(x, z) {
   return v <= 0 ? 0 : Math.pow(v, 1.3) * 190 * far;
 }
 function isSea(x, z) {
+  if (STORY) return storySea(x, z);
   if (LAB) return false;
   if (Math.hypot(x, z) < 220) return false;
   return fbm(x / 420 + 40, z / 420 - 17, 23) < 0.36 && mtnH(x, z) <= 0;
@@ -258,6 +271,7 @@ function bld(i, j) {
   return b;
 }
 function bld0(i, j) {
+  if (STORY) return storyBld(i, j);
   if (LAB) {
     // けんきゅう モード：しかくい たかい ビルだけ（スタートの まわりは あける）
     const r0 = hash(i, j, 1);
@@ -1105,7 +1119,7 @@ function buildGiant() {
 }
 const giants = [buildGiant(), buildGiant(), buildGiant()];
 giants.forEach((g, i) => { g.idx = i; g.gen = 0; g.myGen = -1; g.myDmg = 0; g.rewarded = -1; });
-const tpos = t => t.isGiant ? t.chest() : t.g.position;
+const tpos = t => t.isGiant ? t.chest() : t.isMon ? t.center() : t.g.position;
 // ============ レアモンスター：ドラゴン（ときどき ランダムに あらわれる） ============
 const DRAGON_COLORS = [['あかい', 0xb8322a, 0xf0c070, 0xffd23a], ['くろい', 0x24202a, 0x6a5a6a, 0xff3a3a], ['きんの', 0xd9a92e, 0xfff0b0, 0xffffff], ['あおい', 0x2a5ab8, 0xa8d8f0, 0x7ff7ff], ['みどりの', 0x3a7a3a, 0xd8e8a0, 0xd8ff6a], ['しろい', 0xe8e4dc, 0xb8b2a6, 0x4fd1ff]];
 const DRAGON_HP = 40, DRAGON_REACH = 22;
@@ -1183,7 +1197,7 @@ function hitDragon(dr, n, at) {
   }
 }
 function updateDragons(dt, now) {
-  if (LAB) return;
+  if (LAB || STORY) return;
   const dr = dragons[0];
   if (!dr || !dr.alive) { dragonT -= dt; if (dragonT <= 0) spawnDragon(); return; }
   const p = dr.g.position, me = tmp.copy(pos).addScaledVector(UP, 1);
@@ -1230,6 +1244,7 @@ function updateDragons(dt, now) {
   dr.fg.scale.x = 8 * Math.max(0, dr.hp) / DRAGON_HP;
 }
 function spawnGiant(gi) {
+  if (STORY) { gi.alive = false; gi.g.visible = gi.bar.visible = false; gi.t = 1e9; return; }
   gi.gen++;
   applyGiantVariant(gi, Math.floor(Math.random() * GIANT_KINDS)); // まいかい ちがう しゅるい
   for (let k = 0; k < 10; k++) {
@@ -1890,8 +1905,9 @@ function collide() {
   const mh = mtnH(pos.x, pos.z);
   if (mh > 0 && (pos.y < mh || (wasG && vel.y <= 0.01 && pos.y - mh < 0.8))) { pos.y = mh; if (vel.y < 0) vel.y = 0; grounded = true; }
   const i0 = Math.round(pos.x / CELL), j0 = Math.round(pos.z / CELL);
-  for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) {
-    const b = bld(i, j);
+  const cand = extraBoxes.length ? extraBoxes.slice() : [];
+  for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) cand.push(bld(i, j));
+  for (const b of cand) {
     const x0 = b.x - b.hw - RAD, x1 = b.x + b.hw + RAD, z0 = b.z - b.hd - RAD, z1 = b.z + b.hd + RAD;
     if (pos.x < x0 || pos.x > x1 || pos.z < z0 || pos.z > z1) continue;
     if (pos.y >= b.h) {
@@ -2127,6 +2143,7 @@ function stopStep(dt, jy) {
   vel.set(0, 0, 0);
 }
 function jump() {
+  if (armMode) { exitArm(); return; }
   if (gZip) { gZip = null; vel.y = 10; return; }
   if (wallRun) { endWallRun(tmp3.copy(wrDir).multiplyScalar(wrSpd).addScaledVector(wallN, 10).setY(12)); return; }
   if (stopped) endStop();
@@ -2206,6 +2223,7 @@ function explode(p, r, dmg) {
   for (const e of enemies) if (e.alive && e.g.position.distanceTo(p) < r) damage(e, dmg);
   for (const gi of giants) if (gi.alive && giantDist(gi, p) < r) hitGiant(gi, dmg, null);
   for (const dr of dragons) if (dr.alive && dragonDist(dr, p) < r) hitDragon(dr, dmg, null);
+  for (const m of [...mons]) if (m.alive && !m.ally && monDist(m, p) < r) hitMon(m, dmg, null);
   for (const c of crates) if (c.g.visible && c.g.position.distanceTo(p) < r) openCrate(c);
 }
 let shootT = 0, shootCD = 0, shootFace = 0;
@@ -2218,7 +2236,7 @@ function shoot(target) {
     if (aimOK) target = aimPt;
     else {
       let bd = 140, be = null;
-      for (const e of [...enemies, ...giants, ...dragons]) {
+      for (const e of [...enemies, ...giants, ...dragons, ...mons.filter(m => !m.ally)]) {
         if (!e.alive) continue;
         tmp3.copy(tpos(e)).sub(camera.position);
         const d = tmp3.length();
@@ -2254,6 +2272,7 @@ function updateShots(dt) {
       for (const e of enemies) if (e.alive && p.distanceTo(e.g.position) < 2.6) hit = true;
       for (const gi of giants) if (gi.alive && giantDist(gi, p) < 3.2) hit = true;
       for (const dr of dragons) if (dr.alive && dragonDist(dr, p) < 1.5) hit = true;
+      for (const m of mons) if (m.alive && !m.ally && monDist(m, p) < 1) hit = true;
       if (hit) { s.life = 0; explode(p.clone(), s.blast, s.dmg); }
       if (s.life <= 0) s.m.visible = false;
       continue;
@@ -2263,6 +2282,7 @@ function updateShots(dt) {
     }
     if (s.life > 0) for (const gi of giants) if (gi.alive && giantDist(gi, p) < 3) { s.life = 0; hitGiant(gi, s.dmg, p); break; }
     if (s.life > 0) for (const dr of dragons) if (dr.alive && dragonDist(dr, p) < 1) { s.life = 0; hitDragon(dr, s.dmg, p); break; }
+    if (s.life > 0) for (const m of mons) if (m.alive && !m.ally && monDist(m, p) < 0.6) { s.life = 0; hitMon(m, s.dmg, p); break; }
     if (s.life > 0) for (const c of crates) if (c.g.visible && p.distanceTo(c.g.position) < 1.8) { s.life = 0; openCrate(c); break; }
     if (s.life > 0 && (insideBld(p) || p.y < 0)) s.life = 0;
     if (s.life <= 0) s.m.visible = false;
@@ -2323,6 +2343,7 @@ function airCombo(gi) {
 }
 function attack() {
   if (!running || paused) return;
+  if (armMode) { armGrab(); return; }
   if (W.kind) { endStop(); shoot(); return; }
   // きょじんの ちかく：れんだで いろいろな くうちゅうこうげき（ボタンを はやく おしても さきに うけつけて おく）
   const cg = comboGiant();
@@ -2332,10 +2353,11 @@ function attack() {
   // がめんに みえている てき（ほかの ビルに かくれていない）の なかで いちばん ちかい てきへ じどうで とんでいく
   let bestE = null, bd = ATK_RANGE;
   const o = tmp2.copy(pos).addScaledVector(UP, 1);
-  for (const e of [...enemies, ...giants, ...dragons]) {
+  for (const e of [...enemies, ...giants, ...dragons, ...mons.filter(m => !m.ally && !m.carried)]) {
     if (!e.alive) continue;
     const tp = tpos(e);
-    const d = e.isGiant ? giantDist(e, o) : e.isDragon ? dragonDist(e, o) : o.distanceTo(tp);
+    const d = e.isGiant ? giantDist(e, o) : e.isDragon ? dragonDist(e, o) : e.isMon ? monDist(e, o) : o.distanceTo(tp);
+    if (e.final && tp.y - pos.y > DRAGON_REACH) continue; // ラスボスは たかい ところから
     if (d >= bd) continue;
     if (e.isDragon && tp.y - pos.y > DRAGON_REACH) continue; // ドラゴンは ビルの うえなど たかい ところから でないと とどかない
     if (d > W.radius) { atkD.copy(tp).sub(o); const dl = atkD.length(); if (dl > 2 && rayHit(o, atkD.divideScalar(dl), dl - 3) > 0) continue; } // うしろでも、ビルに かくれて いなければ ねらう
@@ -2361,7 +2383,7 @@ function spawnOnRoad(o, dmin, dmax) {
   return alongX;
 }
 function spawnEnemy(e) {
-  if (LAB) { e.alive = false; e.g.visible = false; e.pips.visible = false; e.t = 1e9; return; }
+  if (LAB || STORY) { e.alive = false; e.g.visible = false; e.pips.visible = false; e.t = 1e9; return; }
   spawnOnRoad(e.g.position, 140, 240);
   e.by = e.type === 'armor' ? 8 + Math.random() * 25 : e.type === 'hornet' ? 15 + Math.random() * 40 : 10 + Math.random() * 55;
   e.g.position.y = e.by;
@@ -2403,7 +2425,7 @@ function spawnCrate(c) {
   c.g.visible = false;
 }
 function spawnCar(c) {
-  if (LAB) { c.g.visible = false; c.g.position.set(1e6, -1e3, 1e6); c.sp = 0; return; }
+  if (LAB || STORY) { c.g.visible = false; c.g.position.set(1e6, -1e3, 1e6); c.sp = 0; return; }
   const alongX = Math.random() < 0.5, s = Math.random() < 0.5 ? 1 : -1, off = (Math.random() * 2 - 1) * 300;
   const ni = Math.round(pos.x / CELL), nj = Math.round(pos.z / CELL);
   if (alongX) { c.g.position.set(pos.x + off, 0, roadLine(nj + ri(6)) - 2.5 * s); c.d.set(s, 0, 0); }
@@ -2412,7 +2434,7 @@ function spawnCar(c) {
   c.sp = 9 + Math.random() * 7;
 }
 function spawnNPC(p) {
-  if (LAB) { p.g.visible = false; p.g.position.set(1e6, -1e3, 1e6); p.sp = 0; return; }
+  if (LAB || STORY) { p.g.visible = false; p.g.position.set(1e6, -1e3, 1e6); p.sp = 0; return; }
   const alongX = Math.random() < 0.5, s = Math.random() < 0.5 ? 1 : -1, sd = Math.random() < 0.5 ? 1 : -1, off = (Math.random() * 2 - 1) * 110;
   const ni = Math.round(pos.x / CELL), nj = Math.round(pos.z / CELL);
   if (alongX) { p.g.position.set(pos.x + off, 0, roadLine(nj + ri(3)) + sd * 6); p.d.set(s, 0, 0); }
@@ -2470,7 +2492,8 @@ function gameOver() {
   running = false; dead = true; wireUp(); attached = false; climbing = false;
   persist(); clearRun();
   $('msg').textContent = `ゲームオーバー　スコア ${score}（げきは ${kills}）　おかねと アイテムは そのまま のこります`;
-  $('go').textContent = 'もういちど';
+  $('go').textContent = 'フリー（まち）';
+  $('goStory').textContent = STORY ? 'ストーリーの つづき' : 'ストーリー';
   $('over').style.display = 'grid';
 }
 
@@ -2739,7 +2762,7 @@ function spiderAttach(auto) {
   anchorGiant = null;
   const gz = nearestGiantFor(body);
   if (gz) { startGiantZip(gz); return; }
-  const bp = spiderBuildingPoint(body, tapPt);
+  const bp = (STORY && curIsl === ISL_N && treeAnchor(body, tapPt)) || spiderBuildingPoint(body, tapPt); // さいごの しまでは おおきな きにも かける
   if (!bp) { toast('いとを かけられる ビルが ない'); return; } // くうちゅうには かけない（ほんけと おなじ）
   tapPt.copy(bp);
   endStop(); zipping = false; atkT = 0; hoverT = 0;
@@ -2908,6 +2931,22 @@ function sortWeapons(ids) {
   return ids.filter(id => WEAPONS[id]).map((id, i) => [id, key(id), i]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1] || a[1][2] - b[1][2] || a[2] - b[2]).map(e => e[0]);
 }
 function renderPanel() {
+  if (panelKind === 'story') { pbody.innerHTML = storyPageHTML(); return; }
+  if (panelKind === 'console') {
+    let c = '<div class="row" style="display:block"><div class="nm">アームを うごかす</div><div class="ds">スティックで アームを うごかし、アタックで つかむ・はなす。ジャンプで おわる</div><button class="pbtn go" style="margin-top:8px" data-a="arm">アームを うごかす</button></div>';
+    c += `<div class="sec">ふねを だす（カケラ ${shardCount()}/10）</div>`;
+    for (let i = 0; i <= ISL_N; i++) {
+      const open = islOpen(i), st = i < ISL_N ? (save.story.shards[i] ? 'クリア・カケラ あり' : open ? 'ぬしが いる' : 'まだ いけない') : (save.story.done ? 'クリア' : open ? 'ラスボスが いる' : 'カケラを 10こ あつめると いける');
+      c += `<div class="row"><div class="grow"><div class="nm">${ISL_NAMES[i]}${i === curIsl ? '（いま ここ）' : ''}</div><div class="ds">${st}</div></div><button class="pbtn ${open && i !== curIsl ? 'go' : 'alt'}" data-a="sail" data-k="${i}" ${open && i !== curIsl ? '' : 'disabled'}>いく</button></div>`;
+    }
+    pbody.innerHTML = c; return;
+  }
+  if (panelKind === 'allies') {
+    let c = save.allies.length ? '' : '<div class="row"><div class="ds">まだ なかまが いない。よわった モンスターの ちかくで「つかまえる」を おそう</div></div>';
+    for (const k of save.allies) c += `<div class="row"><div class="grow"><div class="nm">${MON[k].n}</div><div class="ds">たいりょく ${MON[k].hp}・はやさ ${MON[k].spd}</div></div><button class="pbtn ${allyKind === k ? 'alt' : 'go'}" data-a="ally" data-k="${k}" ${allyKind === k ? 'disabled' : ''}>${allyKind === k ? 'いっしょに いる' : 'よぶ'}</button></div>`;
+    if (allyKind !== null) c += '<div class="row"><div class="grow"><div class="nm">なかまを もどす</div></div><button class="pbtn alt" data-a="allyoff">もどす</button></div>';
+    pbody.innerHTML = c; return;
+  }
   let h = `<div class="row"><div class="grow"><span class="nm">おかね</span></div><div class="ct gold">${save.gold} ゴールド</div></div>`;
   if (panelKind === 'bag') {
     h += `<div class="row"><div class="grow"><span class="nm">たいりょく</span></div><div class="ct">${hp} / ${save.maxHp}</div></div>`;
@@ -2945,6 +2984,7 @@ function renderPanel() {
     h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' + tabs.map(([k, n]) => `<button class="pbtn ${forgeTab === k ? '' : 'alt'}" style="min-height:36px;font-size:13px;padding:0 10px" data-a="ftab" data-k="${k}">${n}</button>`).join('') + '</div>';
     for (const id of sortWeapons(Object.keys(WEAPONS))) {
       const w = WEAPONS[id], own = save.owned.includes(id);
+      if (id === 'shinwa' && !own) continue; // ストーリーを クリアすると もらえる
       if (forgeTab === 'own' ? !own : forgeTab !== 'all' && w.wtype !== forgeTab) continue;
       if (forgeTab === 'all' && w.wtype && !own && w.tier > 0 && !save.owned.includes('w_' + w.wtype + '_' + (w.tier - 1)) && !canPay(w.cost)) continue; // ぜんぶ：てが とどく ものだけ（たくさん ありすぎない ように）
       const btn = own ? `<button class="pbtn ${id === save.weapon ? 'alt' : ''}" data-a="equip" data-k="${id}" ${id === save.weapon ? 'disabled' : ''}>${id === save.weapon ? 'そうびちゅう' : 'そうびする'}</button>`
@@ -2962,6 +3002,11 @@ function renderPanel() {
 pbody.addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b || b.disabled) return;
   const a = b.dataset.a, k = b.dataset.k;
+  if (a === 'next') { storyNext(); return; }
+  if (a === 'arm') { enterArm(); return; }
+  if (a === 'sail') { sailTo(+k); return; }
+  if (a === 'ally') { closePanel(); summonAlly(+k); return; }
+  if (a === 'allyoff') { closePanel(); summonAlly(null); return; }
   if (a === 'use') { if (k === 'potion') hp = Math.min(save.maxHp, hp + 2); else hp = save.maxHp; save.items[k]--; toast(`${ITEMS[k].name}を つかった`); }
   else if (a === 'equip') { equipWeapon(k); toast(`${WEAPONS[k].name}を そうびした`); }
   else if (a === 'hq') { save.hq2 = !save.hq2; applyQuality(); }
@@ -2985,7 +3030,12 @@ pbody.addEventListener('click', e => {
 // ---- ショップ・工房に入る ----
 let near = null;
 const enterBtn = $('enter');
-function enterNear() { if (!near || !running || paused) return; openPanel(near.type, near.type === 'shop' ? 'ショップ' : 'こうぼう'); }
+function enterNear() {
+  if (!near || !running || paused) return;
+  if (near.type === 'console') { openPanel('console', 'ふねの きかい'); return; }
+  if (near.type === 'talk') { talk(near.who); return; }
+  openPanel(near.type, near.type === 'shop' ? 'ショップ' : 'こうぼう');
+}
 enterBtn.onclick = enterNear;
 function checkNear() {
   near = null;
@@ -2993,8 +3043,14 @@ function checkNear() {
     const b = bld(i, j);
     if ((b.type === 'shop' || b.type === 'forge') && Math.abs(pos.x - b.x) < b.hw + 9 && Math.abs(pos.z - b.z) < b.hd + 9 && pos.y < b.h + 4) near = b;
   }
+  if (STORY && ship && !armMode) {
+    if (pos.distanceTo(ship.console) < 4) near = { type: 'console' };
+    else for (const a of mates) if (a.g.position.distanceTo(pos) < 4) near = { type: 'talk', who: a };
+  }
   const show = !!near && running && !paused;
   enterBtn.style.display = show ? 'block' : 'none';
+  if (show && near.type === 'console') { enterBtn.textContent = 'きかいを つかう'; enterBtn.classList.remove('forge'); return; }
+  if (show && near.type === 'talk') { enterBtn.textContent = near.who.mateName + 'と はなす'; enterBtn.classList.remove('forge'); return; }
   if (show) { enterBtn.textContent = near.type === 'shop' ? 'ショップに はいる' : 'こうぼうに はいる'; enterBtn.classList.toggle('forge', near.type === 'forge'); }
 }
 
@@ -3007,6 +3063,7 @@ function drawMap(cv, range) {
   for (let i = i0 - range - 1; i <= i0 + range + 1; i++) for (let j = j0 - range - 1; j <= j0 + range + 1; j++) {
     const b = bld(i, j);
     let c;
+    if (STORY && b.type === 'empty') { g.fillStyle = isSea(b.x, b.z) ? '#3a7bd5' : '#d8c890'; g.fillRect(X(b.x - CELL / 2), Z(b.z - CELL / 2), CELL * k + 1, CELL * k + 1); continue; } // うみ と はまべ
     if (b.type === 'sea' || b.type === 'mountain') {
       const mh = mtnH(b.x, b.z);
       g.fillStyle = b.type === 'sea' ? '#3a7bd5' : mh > 120 ? '#d9dde2' : mh > 70 ? '#8a8178' : '#4f7d3a';
@@ -3027,6 +3084,8 @@ function drawMap(cv, range) {
   for (const pk of pickups) if (pk.alive) dot(pk.g.position.x, pk.g.position.z, 3.2 * rr, '#d77bff');
   for (const gi of giants) if (gi.alive) dot(gi.g.position.x, gi.g.position.z, 5 * rr, '#ff3a6a');
   for (const dr of dragons) if (dr.alive) dot(dr.g.position.x, dr.g.position.z, 6 * rr, '#ffb000');
+  for (const m of mons) if (m.alive) dot(m.g.position.x, m.g.position.z, (m.boss || m.final ? 5 : 2.6) * rr, m.ally ? '#4fd1ff' : m.final ? '#ff2aff' : m.boss ? '#ffd23a' : '#ff7a4a');
+  if (ship) dot(ship.g.position.x, 0, 5 * rr, '#ffffff');
   for (const a of coop.avatars.values()) dot(a.cur.x, a.cur.z, 3.4 * rr, '#4fd1ff');
   for (const e of enemies) if (e.alive) dot(e.g.position.x, e.g.position.z, (e.type === 'armor' ? 3.4 : 2.6) * rr, e.T.col);
   // 自分
@@ -3094,6 +3153,7 @@ function step(dt) {
   if (keys.has('KeyD')) jx += 1;
   jx = clamp(jx, -1, 1); jy = clamp(jy, -1, 1);
   climbCD -= dt; invT -= dt; atkT -= dt;
+  if (armMode) { armYaw -= jx * 1.0 * dt; armPitch = clamp(armPitch + jy * 0.6 * dt, 0.05, 1.25); vel.set(0, 0, 0); return; } // ふねの アーム
   if (climbing) { climbStep(dt, jx, jy); return; }
   if (wallRun) { wallRunStep(dt); return; }
   if (gZip) { giantZipStep(dt); return; }
@@ -3631,6 +3691,502 @@ function updateCamera(dt) {
   updateClouds(dt);
 }
 
+// ============ ストーリーモード ============
+// なぞの いきものに つかまって、なぞの せかいへ。10の しまの ぬしを たおして カケラを あつめ、さいごの しまの やまの てっぺんで たたかう
+const ISL_N = 10, ISL_SP = 3000, ISL_R = 230, MTN_R = 170, MTN_H = 190;
+const ISL_NAMES = ['はじまりの しま', 'もりの しま', 'いわの しま', 'すなの しま', 'こおりの しま', 'ほのおの しま', 'かぜの しま', 'ぬまの しま', 'ほしの しま', 'やみの しま', 'さいごの しま'];
+const islOf = x => clamp(Math.round(x / ISL_SP), 0, ISL_N);
+const islC = i => i * ISL_SP;
+function storyMtn(x, z) {
+  if (islOf(x) !== ISL_N) return 0;
+  const d = Math.hypot(x - islC(ISL_N), z);
+  if (d >= MTN_R) return 0;
+  return MTN_H * Math.pow(1 - d / MTN_R, 1.3);
+}
+function storySea(x, z) { return Math.hypot(x - islC(islOf(x)), z) > ISL_R; }
+function storyBld(i, j) {
+  const x = i * CELL, z = j * CELL, isl = islOf(x), lx = x - islC(isl), d = Math.hypot(lx, z);
+  const empty = { i, j, x, z, hw: 0.01, hd: 0.01, h: 0, bh: 0.01, roofH: 0, type: 'empty', park: true, c: 0, st: 0 };
+  if (d > ISL_R * 0.72) return empty; // はまべと みなと
+  if (isl === ISL_N && d < MTN_R + 15) return Object.assign(empty, { type: 'mountain' }); // きょだいな やま
+  if (Math.abs(lx) < 30 && Math.abs(z) < 30) return empty; // しまの まんなかの ひろば
+  if (hash(i, j, 1) < 0.25) return empty;
+  const hw = (CELL - ROAD) / 2 - hash(i, j, 2) * 5, hd = (CELL - ROAD) / 2 - hash(i, j, 3) * 5, h = 30 + Math.pow(hash(i, j, 4), 1.4) * 100;
+  return { i, j, x, z, hw, hd, h, bh: h, roofH: 0, type: 'tower', park: false, c: Math.floor(hash(i, j, 5) * 6), st: hash(i, j, 7) < 0.5 ? 0 : 1 };
+}
+function normStory() {
+  const st = save.story && typeof save.story === 'object' ? save.story : {};
+  const sh = Array.isArray(st.shards) ? st.shards : [];
+  save.story = { isl: Number.isInteger(st.isl) ? clamp(st.isl, 0, ISL_N) : 0, shards: Array.from({ length: ISL_N }, (_, k) => sh[k] === true), done: st.done === true, intro: st.intro === true };
+  if (!Array.isArray(save.allies)) save.allies = [];
+}
+normStory();
+const shardCount = () => save.story.shards.filter(Boolean).length;
+const islOpen = i => i === 0 || (i < ISL_N ? save.story.shards[i - 1] || save.story.shards[i] : shardCount() >= ISL_N);
+
+// ---- モンスター 15しゅるい ＋ ラスボス ----
+const MON = [
+  { n: 'ラプトル', c: 0x6a8a3a, c2: 0xd8c890, size: 1.8, hp: 6, spd: 9, legs: 2, tail: 1, neck: 0.3, head: 0.32 },
+  { n: 'トリケラ', c: 0x8a6a4a, c2: 0xe8dcc0, size: 3, hp: 12, spd: 5, legs: 4, tail: 1, horns: 3, frill: 1, head: 0.42 },
+  { n: 'ステゴ', c: 0x5a7a5a, c2: 0xc89a5a, size: 3, hp: 12, spd: 5, legs: 4, tail: 1, plates: 1, head: 0.28 },
+  { n: 'ティラノ', c: 0x6a5a3a, c2: 0xc8b890, size: 4, hp: 18, spd: 7, legs: 2, tail: 1, neck: 0.2, head: 0.55 },
+  { n: 'プテラ', c: 0x8a6a5a, c2: 0xe0c8a0, size: 2, hp: 6, spd: 12, legs: 0, wings: 1, fly: 1, head: 0.32, crest: 1 },
+  { n: 'スライム', c: 0x4fc0e8, c2: 0xbff0ff, size: 1.6, hp: 5, spd: 4, legs: 0, blob: 1 },
+  { n: 'イワゴーレム', c: 0x8a8580, c2: 0x5a5550, size: 3, hp: 15, spd: 3.5, legs: 2, arms: 1, head: 0.32, upright: 1, box: 1 },
+  { n: 'オオカミ', c: 0x7a7a82, c2: 0xd8d8d8, size: 1.5, hp: 6, spd: 11, legs: 4, tail: 1, head: 0.34, ears: 1 },
+  { n: 'カニ', c: 0xc0392b, c2: 0xf0a080, size: 2, hp: 10, spd: 4, legs: 6, claws: 1, flat: 1 },
+  { n: 'ゴブリン', c: 0x5a8a3a, c2: 0x6a4a2a, size: 1.3, hp: 5, spd: 7, legs: 2, arms: 1, head: 0.42, ears: 1, upright: 1 },
+  { n: 'オーガ', c: 0xa86a4a, c2: 0x5a3a2a, size: 3.4, hp: 16, spd: 4.5, legs: 2, arms: 1, head: 0.34, horns: 1, upright: 1 },
+  { n: 'ワイバーン', c: 0x3a6a8a, c2: 0xa8c8d8, size: 3.4, hp: 14, spd: 13, legs: 0, wings: 1, fly: 1, tail: 1, neck: 0.3, head: 0.32 },
+  { n: 'キメラ', c: 0xc8902a, c2: 0x6a3a2a, size: 3.4, hp: 16, spd: 8, legs: 4, tail: 1, wings: 1, horns: 2, head: 0.42 },
+  { n: 'マンモス', c: 0x6a4a3a, c2: 0xf0ead8, size: 4.4, hp: 20, spd: 4, legs: 4, head: 0.5, tusks: 1, trunk: 1 },
+  { n: 'ヒドラ', c: 0x3a7a5a, c2: 0xb8d890, size: 4, hp: 20, spd: 4, legs: 4, tail: 1, heads: 3, neck: 0.5, head: 0.26 },
+  { n: 'なぞの オウ', c: 0x2a1a3a, c2: 0x8a2aff, size: 12, hp: 160, spd: 10, legs: 2, wings: 1, fly: 1, tail: 1, horns: 2, neck: 0.3, head: 0.45 },
+];
+const FINAL_KIND = 15;
+// しまごとの モンスター（うろうろ する 2しゅるい と ぬし）
+const ISL_MON = [[[5, 9], 0], [[0, 7], 1], [[6, 8], 2], [[7, 4], 3], [[8, 5], 13], [[9, 10], 11], [[4, 11], 12], [[5, 8], 14], [[10, 6], 10], [[12, 14], 6]];
+const wingShapeG = (() => { const s = new T.Shape(); s.moveTo(0, 0); s.lineTo(0.75, 0.12); s.lineTo(1, -0.08); s.lineTo(0.66, -0.2); s.lineTo(0.42, -0.15); s.lineTo(0.17, -0.23); s.lineTo(0, -0.12); const g = new T.ShapeGeometry(s); g.rotateX(-Math.PI / 2); return g; })();
+function buildMon(kind, scale) {
+  const K = MON[kind], S = K.size * scale;
+  const skin = new T.MeshStandardMaterial({ color: K.c, roughness: K.blob ? 0.2 : 0.75, transparent: !!K.blob, opacity: K.blob ? 0.85 : 1 });
+  const pale = new T.MeshStandardMaterial({ color: K.c2, roughness: 0.8 });
+  const eyeM = new T.MeshStandardMaterial({ color: 0x110000, emissive: kind === FINAL_KIND ? 0xff2aff : 0xffd23a, emissiveIntensity: 2 });
+  const wingM = new T.MeshStandardMaterial({ color: K.c, roughness: 0.7, side: T.DoubleSide });
+  const g = new T.Group(), legs = [], wings = [];
+  const add = (geo, m, par, x = 0, y = 0, z = 0) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; par.add(o); return o; };
+  const legH = K.legs === 2 ? S * 0.5 : K.legs === 4 ? S * 0.38 : K.legs === 6 ? S * 0.22 : 0;
+  const body = new T.Group(); g.add(body);
+  let cy;
+  if (K.blob) {
+    cy = S * 0.4; body.position.y = cy;
+    add(new T.SphereGeometry(S * 0.5, 16, 12), skin, body).scale.set(1, 0.8, 1);
+    for (const sx of [-1, 1]) add(new T.SphereGeometry(S * 0.07, 8, 6), eyeM, body, sx * S * 0.16, S * 0.12, S * 0.42);
+  } else {
+    cy = K.fly ? 0 : legH + (K.upright ? S * 0.45 : S * 0.25); body.position.y = cy;
+    const bl = K.upright ? 0.75 : K.flat ? 0.9 : 1.4;
+    add(new T.SphereGeometry(S * 0.4, 14, 10), skin, body).scale.set(K.flat ? 1.5 : 1, K.upright ? 1.4 : K.flat ? 0.55 : 0.85, bl);
+    add(new T.SphereGeometry(S * 0.34, 12, 8), pale, body, 0, -S * 0.12, S * 0.05).scale.set(K.flat ? 1.3 : 0.85, K.upright ? 1.2 : 0.55, bl * 0.9);
+    // くびと あたま（まえが +z）
+    const nh = K.heads || (K.flat ? 0 : 1);
+    for (let h = 0; h < nh; h++) {
+      const off = nh > 1 ? (h - (nh - 1) / 2) * 0.55 : 0;
+      const hb = new T.Vector3(Math.sin(off) * S * 0.3, K.upright ? S * 0.6 : S * 0.15, K.upright ? 0 : S * 0.45 * bl);
+      const nl = (K.neck || 0) * S;
+      if (nl > 0) { const nk = add(new T.CylinderGeometry(S * 0.1, S * 0.15, nl, 8), skin, body, hb.x, hb.y + nl * 0.4, hb.z + nl * 0.3); nk.rotation.x = 0.9; nk.rotation.z = -off * 0.6; hb.y += nl * 0.75; hb.z += nl * 0.6; hb.x += Math.sin(off) * nl * 0.5; }
+      const hr = S * (K.head || 0.3);
+      const head = new T.Group(); head.position.copy(hb); body.add(head);
+      if (K.box) add(new T.BoxGeometry(hr * 1.3, hr * 1.1, hr * 1.2), skin, head);
+      else add(new T.SphereGeometry(hr * 0.6, 12, 10), skin, head).scale.set(0.9, 0.8, K.upright ? 0.9 : 1.4);
+      for (const sx of [-1, 1]) add(new T.SphereGeometry(hr * 0.12, 8, 6), eyeM, head, sx * hr * 0.3, hr * 0.18, hr * (K.upright ? 0.5 : 0.6));
+      if (K.horns) for (let k = 0; k < K.horns; k++) { const hx = K.horns === 1 ? 0 : K.horns === 2 ? (k ? 1 : -1) * hr * 0.35 : (k - 1) * hr * 0.4; const o = add(new T.ConeGeometry(hr * 0.1, hr * 0.7, 6), pale, head, hx, hr * 0.45, hr * (K.horns === 3 && k === 1 ? 0.7 : 0.2)); o.rotation.x = K.horns === 3 ? 1.1 : -0.3; }
+      if (K.frill) { const f = add(new T.CircleGeometry(hr * 0.9, 12), pale, head, 0, hr * 0.3, -hr * 0.3); f.rotation.x = -0.4; f.material.side = T.DoubleSide; }
+      if (K.ears) for (const sx of [-1, 1]) { const e = add(new T.ConeGeometry(hr * 0.12, hr * 0.45, 4), skin, head, sx * hr * 0.35, hr * 0.5, 0); e.rotation.z = -sx * 0.4; }
+      if (K.crest) { const c = add(new T.ConeGeometry(hr * 0.15, hr * 1.2, 4), pale, head, 0, hr * 0.2, -hr * 0.6); c.rotation.x = -1.9; }
+      if (K.tusks) for (const sx of [-1, 1]) { const t = add(new T.ConeGeometry(hr * 0.08, hr * 1.1, 6), pale, head, sx * hr * 0.3, -hr * 0.3, hr * 0.7); t.rotation.x = 2.2; }
+      if (K.trunk) { const t = add(new T.CylinderGeometry(hr * 0.06, hr * 0.14, hr * 1.2, 8), skin, head, 0, -hr * 0.55, hr * 0.8); t.rotation.x = 0.4; }
+    }
+    if (K.plates) for (let k = 0; k < 6; k++) { const p = add(new T.ConeGeometry(S * 0.12, S * 0.35, 4), pale, body, 0, S * 0.36, S * (0.4 - k * 0.16) * bl); p.scale.z = 0.3; }
+    if (K.tail) { let tz = -S * 0.5 * bl, tr = S * 0.18; for (let k = 0; k < 3; k++) { const t = add(new T.ConeGeometry(tr, S * 0.55, 8), skin, body, 0, -S * 0.05, tz); t.rotation.x = -Math.PI / 2; tz -= S * 0.45; tr *= 0.65; } }
+    if (K.claws) for (const sx of [-1, 1]) { const c = add(new T.SphereGeometry(S * 0.18, 8, 6), skin, body, sx * S * 0.55, 0, S * 0.45); c.scale.set(1, 0.6, 1.4); }
+    if (K.arms) for (const sx of [-1, 1]) { const a = new T.Group(); a.position.set(sx * S * 0.42, S * 0.35, 0); body.add(a); const ag = new T.CylinderGeometry(S * 0.08, S * 0.1, S * 0.7, 8); ag.translate(0, -S * 0.35, 0); add(ag, skin, a); legs.push(a); }
+    if (K.wings) for (const sx of [-1, 1]) { const p = new T.Group(); p.position.set(sx * S * 0.25, S * 0.2, 0); p.scale.set(sx * S * 1.8, 1, S * 1.8); add(wingShapeG, wingM, p); body.add(p); wings.push(p); }
+  }
+  // あし
+  if (legH > 0) {
+    const n = K.legs, lg = new T.CylinderGeometry(S * 0.07, S * 0.09, legH, 6); lg.translate(0, -legH / 2, 0);
+    for (let k = 0; k < n; k++) {
+      const side2 = k % 2 ? 1 : -1, row = Math.floor(k / 2), rows = n / 2;
+      const p = new T.Group();
+      p.position.set(side2 * S * (K.flat ? 0.5 : 0.22), legH, rows === 1 ? 0 : (0.5 - row / (rows - 1)) * S * (K.flat ? 0.6 : 0.7));
+      if (K.flat) p.rotation.z = side2 * 0.6;
+      add(lg, pale, p); g.add(p); legs.push(p);
+    }
+  }
+  scene.add(g);
+  return { g, legs, wings, mats: [skin, pale], S, cy };
+}
+const mons = [];
+let curIsl = 0, monRespawnT = 0, allyKind = null, captureTarget = null, captureCD = 0;
+function monName(m) { return (m.final ? '' : m.boss ? 'ぬし ' : '') + MON[m.kind].n; }
+function makeMon(kind, x, z, opt = {}) {
+  const boss = !!opt.boss, final = kind === FINAL_KIND, ally = !!opt.ally;
+  const b = buildMon(kind, boss ? 2.2 : ally ? 0.85 : 1);
+  const K = MON[kind];
+  const max = final ? K.hp : Math.round(K.hp * (boss ? 5 : 1) * (1 + curIsl * 0.2));
+  const m = Object.assign(b, { kind, boss, final, ally, max, hp: max, alive: true, isMon: true, fly: !!K.fly, home: new T.Vector3(x, 0, z), atkCD: 1.5, fire: 3, flash: 0, hitBy: -1, ph: Math.random() * 6, carried: false, wander: Math.random() * 6.28,
+    center() { return this.cp.copy(this.g.position).addScaledVector(UP, this.fly ? 0 : this.cy); }, cp: new T.Vector3() });
+  m.g.position.set(x, final ? MTN_H + 40 : m.fly ? 12 : Math.max(0, mtnH(x, z)), z);
+  // たいりょくの バーと なまえ
+  m.bar = new T.Group();
+  const w = boss || final ? 6 : 2.4;
+  const bg = new T.Mesh(hpBarG, hpBgM); bg.scale.set(w, 0.35, 1); bg.renderOrder = 998; m.bar.add(bg);
+  m.fg = new T.Mesh(hpFillG, ally ? new T.MeshBasicMaterial({ color: 0x4fd1ff, depthTest: false }) : hpFgM); m.fg.position.x = -w / 2; m.fg.scale.set(w, 0.28, 1); m.fg.renderOrder = 999; m.bar.add(m.fg); m.barW = w;
+  if (boss || final || ally) { const lb = nameSprite((ally ? 'なかま ' : '') + monName(m), ally ? 0x4fd1ff : final ? 0xff2aff : 0xffd23a); lb.position.y = 0.9; lb.scale.set(5, 1.25, 1); m.bar.add(lb); }
+  scene.add(m.bar);
+  mons.push(m);
+  return m;
+}
+function dropMon(m) {
+  m.alive = false;
+  const i = mons.indexOf(m); if (i >= 0) mons.splice(i, 1);
+  for (const root of [m.g, m.bar]) { scene.remove(root); root.traverse(o => { if (o.geometry && o.geometry !== hpBarG && o.geometry !== hpFillG && o.geometry !== wingShapeG) o.geometry.dispose(); if (o.material && o.material !== hpBgM && o.material !== hpFgM) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
+  if (armCarry && armCarry.obj === m) armCarry = null;
+}
+const monDist = (m, p) => Math.max(0, m.center().distanceTo(p) - m.S * 0.45);
+function hitMon(m, n, at) {
+  if (!m.alive || m.ally) return;
+  m.hp -= n; m.flash = 0.15;
+  for (let k = 0; k < 5; k++) emitFx('spark', at || m.center());
+  if (m.hp <= 0) killMon(m);
+}
+function killMon(m) {
+  burst(m.center(), [MON[m.kind].c, MON[m.kind].c2, 0xffffff], m.boss || m.final ? 30 : 14, m.boss || m.final ? 30 : 18);
+  const K = MON[m.kind];
+  if (m.final) { dropMon(m); save.story.done = true; persist(); setTimeout(storyEnding, 900); return; }
+  if (m.boss) {
+    save.story.shards[curIsl] = true; save.gold += 200; save.items.crystal += 2;
+    const n = shardCount();
+    toast(`ぬし ${K.n}を たおした！ カケラを てにいれた（${n}/10）`);
+    if (n >= ISL_N) setTimeout(() => toast('カケラが そろった！ ふねで さいごの しまへ いける'), 2500);
+    else setTimeout(() => toast('ふねで つぎの しまへ いけるように なった'), 2500);
+  } else {
+    save.gold += 15 + m.kind * 2; save.items.scrap += 1; if (Math.random() < 0.3) save.items.wing++;
+    toast(`${K.n}を たおした！ +${15 + m.kind * 2}ゴールド`);
+    monRespawnT = 20;
+  }
+  score += m.boss ? 20 : 3; kills++; if (score > save.best) save.best = score;
+  persist(); dropMon(m);
+}
+function islSpot(i, minR, maxR) {
+  // しまの なかの みち（ビルの なかでは ない ところ）
+  for (let k = 0; k < 30; k++) {
+    const a = Math.random() * Math.PI * 2, r = minR + Math.random() * (maxR - minR);
+    let x = islC(i) + Math.cos(a) * r, z = Math.sin(a) * r;
+    if (Math.random() < 0.5) x = (Math.floor(x / CELL) + 0.5) * CELL; else z = (Math.floor(z / CELL) + 0.5) * CELL;
+    if (isSea(x, z) || insideBld(tmp3.set(x, 1, z), 2)) continue;
+    return [x, z];
+  }
+  return [islC(i), 0];
+}
+function spawnRoamer() {
+  if (curIsl >= ISL_N) return;
+  const ks = ISL_MON[curIsl][0], k = ks[Math.floor(Math.random() * ks.length)];
+  const [x, z] = islSpot(curIsl, 40, ISL_R * 0.68);
+  makeMon(k, x, z);
+}
+function summonAlly(kind) {
+  for (const m of [...mons]) if (m.ally) dropMon(m);
+  allyKind = kind;
+  if (kind === null) { toast('なかまを もどした'); return; }
+  const back = tmp2.set(Math.sin(yaw) * 4, 0, Math.cos(yaw) * 4);
+  makeMon(kind, pos.x + back.x, pos.z + back.z, { ally: true });
+  toast(MON[kind].n + 'を よびだした！');
+}
+function tryCapture() {
+  const m = captureTarget;
+  if (!m || !m.alive || captureCD > 0) return;
+  captureCD = 1;
+  const ch = 0.45 + (1 - m.hp / m.max) * 0.5;
+  for (let k = 0; k < 12; k++) emitFx('spark', m.center());
+  if (Math.random() < ch) {
+    if (!save.allies.includes(m.kind)) save.allies.push(m.kind);
+    toast(`${MON[m.kind].n}を つかまえた！ なかまに なった（「なかま」で よびだせる）`);
+    persist(); dropMon(m); monRespawnT = 20;
+  } else { m.hp = Math.min(m.max, m.hp + 2); toast('にげられた！ もっと よわらせよう'); }
+}
+
+// ---- みなとと でかい ふね（ふねの いちばん うえの きかいで アームを うごかす）----
+let ship = null, mates = [], tree = null, treeAnchors = [];
+let armMode = false, armYaw = 0, armPitch = 0.55, armCarry = null;
+const DECK_Y = 4.5, TOWER_Y = 14.1;
+function shipX() { return islC(curIsl) + ISL_R + 30; }
+function clearIsland() {
+  for (const m of [...mons]) dropMon(m);
+  if (ship) { scene.remove(ship.g, ship.claw, ship.cable); ship = null; }
+  for (const a of mates) scene.remove(a.g, a.wire);
+  mates = [];
+  if (tree) { scene.remove(tree); tree = null; }
+  treeAnchors = []; extraBoxes = []; armMode = false; armCarry = null;
+}
+function buildShip() {
+  const sx = shipX(), cx = islC(curIsl);
+  const g = new T.Group(); g.position.set(sx, 0, 0);
+  const hullM = SM(0x2a3a5a, 0.6, 0.2), deckM = SM(0x9a7a52, 0.85), whiteM = SM(0xe8e8e0, 0.6), redM = SM(0xb8322a, 0.6), metalM2 = SM(0x8a8f98, 0.4, 0.7), winM = new T.MeshStandardMaterial({ color: 0x223344, emissive: 0xffc27a, emissiveIntensity: 0.6 });
+  const add = (geo, m, par, x, y, z) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; par.add(o); return o; };
+  add(new T.BoxGeometry(18, DECK_Y + 2, 70), hullM, g, 0, (DECK_Y - 2) / 2, 0); // せんたい
+  add(new T.BoxGeometry(18.2, 1.2, 70.2), redM, g, 0, -0.4, 0);
+  const bow = add(new T.ConeGeometry(9, 14, 4), hullM, g, 0, (DECK_Y - 2) / 2, 42); bow.rotation.x = Math.PI / 2; bow.rotation.y = Math.PI / 4; bow.scale.set(1, 1, 0.45);
+  add(new T.BoxGeometry(17.6, 0.3, 69.6), deckM, g, 0, DECK_Y + 0.05, 0); // かんぱん
+  add(new T.BoxGeometry(12, TOWER_Y - DECK_Y, 12), whiteM, g, 0, (TOWER_Y + DECK_Y) / 2, -20); // ブリッジ
+  for (const z of [-26.1, -13.9]) add(new T.BoxGeometry(10, 1.6, 0.1), winM, g, 0, TOWER_Y - 2.5, z);
+  for (let k = 0; k < 4; k++) add(new T.BoxGeometry(3, DECK_Y + 2.4 * (k + 1) - DECK_Y, 2), metalM2, g, 7.5, DECK_Y + 1.2 * (k + 1), -12 - k * 2); // かいだん
+  const console2 = add(new T.BoxGeometry(2.4, 1.2, 1.2), metalM2, g, 0, TOWER_Y + 0.6, -20); // きかい
+  add(new T.BoxGeometry(2, 0.6, 0.1), new T.MeshBasicMaterial({ color: 0x4fd1ff }), g, 0, TOWER_Y + 1.1, -19.35);
+  add(new T.CylinderGeometry(0.3, 0.4, 14, 8), metalM2, g, 0, TOWER_Y + 7, -24); // マスト
+  // アーム
+  const turret = new T.Group(); turret.position.set(0, DECK_Y, 18); g.add(turret);
+  add(new T.CylinderGeometry(2.2, 2.6, 2.4, 14), SM(0xe0a52c, 0.5, 0.3), turret, 0, 1.2, 0);
+  const boom = new T.Group(); boom.position.set(0, 2.4, 0); turret.add(boom);
+  add(new T.BoxGeometry(1.2, 1.2, 18), SM(0xe0a52c, 0.5, 0.3), boom, 0, 0, 9);
+  const tip = new T.Object3D(); tip.position.set(0, 0, 18); boom.add(tip);
+  scene.add(g);
+  const claw = new T.Group();
+  const cg = SM(0x5a5d66, 0.4, 0.8);
+  add(new T.BoxGeometry(1.6, 0.6, 1.6), cg, claw, 0, 0, 0);
+  for (const s of [-1, 1]) { const f = add(new T.BoxGeometry(0.3, 1.6, 1.2), cg, claw, s * 0.8, -0.9, 0); f.rotation.z = s * 0.25; }
+  const cable = add(new T.CylinderGeometry(0.06, 0.06, 1, 4), new T.MeshBasicMaterial({ color: 0x1c1c22 }), scene, 0, 0, 0);
+  scene.add(claw);
+  ship = { g, turret, boom, tip, claw, cable, console: new T.Vector3(sx, TOWER_Y, -20) };
+  // あたり（さんばし・せんたい・ブリッジ・かいだん）
+  const B = (x, z, hw, hd, h) => ({ x, z, hw, hd, h, bh: h, park: false, type: 'ship', i: 0, j: 0 });
+  extraBoxes = [B(cx + ISL_R - 2.5, 0, 22.5, 4, 2.2), B(sx, 0, 9, 35, DECK_Y), B(sx, -20, 6, 6, TOWER_Y)];
+  for (let k = 0; k < 4; k++) extraBoxes.push(B(sx + 7.5, -12 - k * 2, 1.5, 1, DECK_Y + 2.4 * (k + 1)));
+  // さんばし
+  const pier = new T.Mesh(new T.BoxGeometry(45, 2.2, 8), SM(0x7a6a52, 0.9)); pier.position.set(cx + ISL_R - 2.5, 1.1, 0); pier.receiveShadow = true; g.parent.add(pier); ship.g.userData.pier = pier;
+  // おなじ にんげんの なかま 3にん
+  const MATES = [['ごじょう', 0x2f6fd6, -4, 4], ['ドブカス', 0x8a4fd6, 4, 10], ['すくな', 0xd94a3a, 3, -4]];
+  for (const [n, c, dx, dz] of MATES) {
+    const a = buildAvatar(c, n); a.home = new T.Vector3(sx + dx, DECK_Y, dz); a.g.position.copy(a.home); a.cur.copy(a.home); a.lines = 0; a.mateName = n;
+    mates.push(a);
+  }
+}
+function removeShipExtras() { if (ship && ship.g.userData.pier) scene.remove(ship.g.userData.pier); }
+function buildTree() {
+  // さいごの しまの やまの てっぺんの おおきな き
+  const cx = islC(ISL_N), top = MTN_H;
+  tree = new T.Group(); tree.position.set(cx, top - 2, 0);
+  const bark = SM(0x5a3a22, 0.95), leaf = new T.MeshStandardMaterial({ color: 0x2f6a3a, roughness: 0.9, flatShading: true });
+  const tr = new T.Mesh(new T.CylinderGeometry(3, 5, 48, 10), bark); tr.position.y = 24; tr.castShadow = true; tree.add(tr);
+  for (let k = 0; k < 8; k++) {
+    const a = k / 8 * Math.PI * 2, y = 30 + (k % 3) * 6;
+    const br = new T.Mesh(new T.CylinderGeometry(0.8, 1.4, 18, 6), bark); br.position.set(Math.cos(a) * 8, y, Math.sin(a) * 8); br.rotation.z = Math.cos(a) * 1.1; br.rotation.x = -Math.sin(a) * 1.1; tree.add(br);
+    const lf = new T.Mesh(new T.IcosahedronGeometry(9, 1), leaf); lf.position.set(Math.cos(a) * 15, y + 6, Math.sin(a) * 15); lf.castShadow = true; tree.add(lf);
+    treeAnchors.push(new T.Vector3(cx + Math.cos(a) * 15, top - 2 + y + 2, Math.sin(a) * 15));
+  }
+  const cr = new T.Mesh(new T.IcosahedronGeometry(14, 1), leaf); cr.position.y = 52; tree.add(cr);
+  treeAnchors.push(new T.Vector3(cx, top + 48, 0));
+  scene.add(tree);
+}
+function treeAnchor(body, ideal) {
+  // おおきな きの えだに ワイヤーを かける
+  let best = 110, f = null;
+  for (const p of treeAnchors) {
+    const d = p.distanceTo(body);
+    if (d > 110 || d < 8 || p.y < body.y + 4) continue;
+    const s = p.distanceTo(ideal);
+    if (s < best) { best = s; f = p; }
+  }
+  return f;
+}
+function rebuildWorld() {
+  for (const [k, m] of live) { m.visible = false; pool.push(m); const sp = specials.get(k); if (sp) { scene.remove(sp); specials.delete(k); } }
+  live.clear(); bcache.clear(); pcache.clear(); ceilKey = null; ci = cj = 1e9;
+}
+function setMode(story) {
+  if (STORY === story) return;
+  if (!story) { removeShipExtras(); clearIsland(); }
+  STORY = story;
+  for (const d of dragons) { d.alive = false; d.g.visible = d.bar.visible = false; }
+  rebuildWorld();
+  $('storyHud').style.display = story ? 'block' : 'none';
+}
+function storyArrive(i) {
+  removeShipExtras(); clearIsland();
+  curIsl = i; save.story.isl = i; persist();
+  rebuildWorld();
+  buildShip();
+  if (i === ISL_N) buildTree();
+  pos.set(shipX(), DECK_Y, 6); vel.set(0, 0, 0); yaw = Math.PI / 2; heroFace = yaw; camPitch = 0.22;
+  attached = false; zipping = false; stopped = false; slowT = 0; grounded = true; climbing = false; wallRun = false; gZip = null; lockGiant = null; atkT = 0; atkTarget = null; slashT = 0;
+  gas = GAS_MAX; invT = 0; hp = save.maxHp;
+  updateCity(Math.round(pos.x / CELL), Math.round(pos.z / CELL));
+  enemies.forEach(spawnEnemy); giants.forEach(spawnGiant); cars.forEach(spawnCar); npcs.forEach(spawnNPC); rings.forEach(spawnRing);
+  crates.forEach(spawnCrate); pickups.forEach(spawnPickup);
+  bullets.forEach(b2 => { b2.life = 0; b2.m.visible = false; });
+  if (i < ISL_N) {
+    if (!save.story.shards[i]) { const [x, z] = islSpot(i, ISL_R * 0.3, ISL_R * 0.55); makeMon(ISL_MON[i][1], x, z, { boss: true }); }
+    for (let k = 0; k < 6; k++) spawnRoamer();
+  } else if (!save.story.done) makeMon(FINAL_KIND, islC(ISL_N), 0);
+  if (allyKind !== null) summonAlly(allyKind);
+  camInit = false;
+  toast(ISL_NAMES[i] + (i < ISL_N ? (save.story.shards[i] ? '（クリアずみ）' : '　ぬしを たおして カケラを てにいれよう') : '　やまの てっぺんへ！'));
+}
+function sailTo(i) {
+  if (!islOpen(i)) return;
+  closePanel();
+  const f = $('fade'); f.textContent = 'ふねで ' + ISL_NAMES[i] + 'へ むかっている…'; f.style.opacity = 1;
+  paused = true;
+  setTimeout(() => { storyArrive(i); paused = false; setTimeout(() => { f.style.opacity = 0; }, 300); }, 900);
+}
+function enterArm() { closePanel(); armMode = true; yaw = Math.PI; camPitch = 0.5; toast('スティック：アーム　アタック：つかむ／はなす　ジャンプ：おわる'); }
+function exitArm() { armMode = false; if (armCarry) armRelease(); toast('アームの そうさを おわった'); }
+const clawP = new T.Vector3();
+function armGrab() {
+  if (armCarry) { armRelease(); return; }
+  let best = 7, pick = null;
+  for (const c of crates) if (c.g.visible) { const d = c.g.position.distanceTo(clawP); if (d < best) { best = d; pick = { kind: 'crate', obj: c }; } }
+  for (const m of mons) if (m.alive && !m.final && !m.boss) { const d = m.center().distanceTo(clawP); if (d < best + m.S * 0.4) { best = d; pick = { kind: 'mon', obj: m }; } }
+  for (const a of mates) { const d = tmp2.copy(a.g.position).addScaledVector(UP, 1).distanceTo(clawP); if (d < best) { best = d; pick = { kind: 'mate', obj: a }; } }
+  if (!pick) { toast('なにも つかめなかった'); return; }
+  armCarry = pick; if (pick.kind === 'mon') pick.obj.carried = true;
+  toast(pick.kind === 'mate' ? pick.obj.mateName + '「おい、はなせ！」' : 'つかんだ！');
+}
+function armRelease() {
+  const c = armCarry; armCarry = null;
+  if (!c) return;
+  const p = clawP;
+  if (c.kind === 'crate') { const deck = shipDeckAt(p.x, p.z); if (deck === null && isSea(p.x, p.z)) spawnCrate(c.obj); else c.obj.g.position.set(p.x, (deck !== null ? deck : Math.max(0, mtnH(p.x, p.z))) + 0.7, p.z); }
+  else if (c.kind === 'mon') { const m = c.obj; m.carried = false; const deck = shipDeckAt(p.x, p.z); m.g.position.set(p.x, deck !== null ? deck : Math.max(0, mtnH(p.x, p.z)), p.z); if (!m.ally) hitMon(m, 2, p); }
+  else { c.obj.g.position.copy(c.obj.home); toast(c.obj.mateName + '「ひどい めに あった…」'); }
+}
+function shipDeckAt(x, z) { for (const b of extraBoxes) if (Math.abs(x - b.x) < b.hw && Math.abs(z - b.z) < b.hd) return b.h; return null; }
+const MATE_LINES = {
+  'ごじょう': () => [shardCount() < ISL_N ? `カケラは ${shardCount()}こ。のこり ${ISL_N - shardCount()}こ だね` : 'カケラが そろった。さいごの しまへ いこう', 'しまの ぬしを たおすと カケラが もらえる', 'まずは しまを ひとつずつ クリアしていこう'],
+  'ドブカス': () => ['ふねの いちばん うえの きかいで アームが うごかせるぜ', 'よわった モンスターは「つかまえる」で なかまに できるぞ', 'なかまは「なかま」ボタンで よびだせる'],
+  'すくな': () => ['さいごの しまには きょだいな やまが ある', 'やまの てっぺんの おおきな きに ワイヤーを かけて たたかえ', save.story.done ? 'よくやった。おまえの かちだ' : 'なぞの いきものは てっぺんで まっている'],
+};
+function talk(a) { const ls = MATE_LINES[a.mateName](); toast(a.mateName + '「' + ls[a.lines++ % ls.length] + '」'); }
+// ---- おはなしの ページ ----
+let storyPages = [], storyPageI = 0, storyDone = null;
+function showPages(pages, onDone) {
+  storyPages = pages; storyPageI = 0; storyDone = onDone;
+  panelKind = 'story'; paused = true; $('ptitle').textContent = ''; panel.style.display = 'grid'; renderPanel();
+}
+function storyPageHTML() {
+  const last = storyPageI >= storyPages.length - 1;
+  return `<p style="font-size:19px;line-height:1.8;margin:8px 0 18px">${storyPages[storyPageI]}</p><div style="text-align:right"><button class="pbtn go" data-a="next">${last ? 'はじめる' : 'つぎへ'}</button></div>`;
+}
+function storyNext() {
+  if (storyPageI < storyPages.length - 1) { storyPageI++; renderPanel(); return; }
+  panel.style.display = 'none'; paused = false; panelKind = null;
+  const f = storyDone; storyDone = null; if (f) f();
+}
+const INTRO = [
+  'ある ひ、いつもの ように まちを スイングして いると…',
+  'とつぜん そらから なぞの いきものが あらわれ、きみを つかまえた！',
+  'きが つくと、そこは みた ことの ない なぞの せかい だった。',
+  'うみに うかぶ 10の しま。それぞれの しまには「ぬし」が いる。',
+  'ぬしを たおすと「カケラ」が てに はいる。10この カケラを あつめると、さいごの しまへ いけるらしい。',
+  'みなとの ふねには、おなじ ように つれて こられた なかまが いた。ごじょう、ドブカス、すくな だ。',
+];
+function storyEnding() {
+  if (!save.owned.includes('shinwa')) save.owned.push('shinwa');
+  persist();
+  showPages(['やまの てっぺんで、なぞの オウを たおした！', 'なぞの せかいに ひかりが もどって いく…', 'きみは さいきょうの ぶき「しんわの そうけん」を てに いれた！（アイテムで そうびできる）', 'ごじょう「やったね」　ドブカス「さすがだぜ」　すくな「…みとめて やる」', 'おわり　――　でも ぼうけんは まだ つづく。'], null);
+}
+function startStory() {
+  normStory();
+  setMode(true);
+  const go = () => { storyArrive(save.story.isl); running = true; dead = false; };
+  if (!save.story.intro) { save.story.intro = true; persist(); showPages(INTRO, go); } else go();
+}
+function startFree() {
+  const was = STORY;
+  setMode(false);
+  if (was || dead) { reset(); loadRun(); dead = false; }
+  running = true;
+}
+function updateStory(dt, now) {
+  if (!STORY) return;
+  captureCD -= dt;
+  // アーム
+  if (ship) {
+    ship.turret.rotation.y = armYaw; ship.boom.rotation.x = -armPitch;
+    ship.g.updateMatrixWorld(true);
+    ship.tip.getWorldPosition(tmp2);
+    clawP.copy(tmp2).addScaledVector(UP, -5);
+    ship.claw.position.copy(clawP);
+    ship.cable.position.copy(tmp2).addScaledVector(UP, -2.5); ship.cable.scale.set(1, 5, 1);
+    if (armCarry) {
+      const o = armCarry.obj;
+      if (armCarry.kind === 'crate') o.g.position.copy(clawP).addScaledVector(UP, -1.6);
+      else if (armCarry.kind === 'mon') o.g.position.copy(clawP).addScaledVector(UP, -1.5 - (o.fly ? 0 : o.cy + o.S * 0.3));
+      else o.g.position.copy(clawP).addScaledVector(UP, -2.6);
+    }
+    // なかまは こちらを むく
+    for (const a of mates) { if (armCarry && armCarry.obj === a) continue; const dx = pos.x - a.g.position.x, dz = pos.z - a.g.position.z; if (Math.hypot(dx, dz) < 10) a.g.rotation.y = Math.atan2(-dx, -dz); }
+  }
+  // モンスター
+  if (curIsl < ISL_N && mons.filter(m => !m.ally && !m.boss).length < 6) { monRespawnT -= dt; if (monRespawnT <= 0) { monRespawnT = 20; spawnRoamer(); } }
+  const me = tmp.copy(pos).addScaledVector(UP, 1);
+  captureTarget = null; let capD = 14;
+  for (const m of [...mons]) {
+    if (!m.alive) continue;
+    const p = m.g.position, K = MON[m.kind];
+    m.atkCD -= dt; m.fire -= dt;
+    if (!m.carried) {
+      // ねらう あいて
+      let tgt = null;
+      if (m.ally) {
+        let bd = 35;
+        for (const o of mons) if (o.alive && !o.ally && !o.carried) { const d = o.g.position.distanceTo(p); if (d < bd) { bd = d; tgt = o.center(); m.foe = o; } }
+        if (!tgt) { m.foe = null; tgt = tmp2.set(pos.x + Math.sin(yaw) * 4, pos.y, pos.z + Math.cos(yaw) * 4); }
+      } else {
+        const dp = Math.hypot(pos.x - p.x, pos.z - p.z);
+        if (m.final ? dp < 140 : dp < 60) tgt = me;
+        else { m.wander += dt * 0.3; tgt = tmp2.set(m.home.x + Math.cos(m.wander) * 25, 0, m.home.z + Math.sin(m.wander) * 25); }
+      }
+      const dx = tgt.x - p.x, dz = tgt.z - p.z, hd = Math.hypot(dx, dz) || 1;
+      const stop = m.ally && !m.foe ? 2 : m.S * 0.5 + 1;
+      let sp = hd > stop ? K.spd * (m.boss ? 0.8 : 1) * (m.ally && !m.foe && hd > 12 ? 1.8 : 1) : 0;
+      if (m.final) { const t = now / 3000; tgt = tmp2.set(islC(ISL_N) + Math.cos(t) * 28, MTN_H + 40 + Math.sin(t * 1.7) * 6, Math.sin(t) * 28); if (Math.hypot(pos.x - islC(ISL_N), pos.z) < 60 && pos.y > MTN_H - 40) tgt.lerp(me, 0.5); }
+      if (m.fly || m.final) {
+        const ty = m.final ? tgt.y : Math.max(tgt.y + (m.ally ? 3 : 4), Math.max(0, mtnH(p.x, p.z)) + 4);
+        p.y += (ty - p.y) * Math.min(1, dt * 1.5);
+        if (m.final) { p.x += (tgt.x - p.x) * Math.min(1, dt * 0.8); p.z += (tgt.z - p.z) * Math.min(1, dt * 0.8); sp = 0; }
+      }
+      if (sp > 0) {
+        const nx = p.x + dx / hd * sp * dt, nz = p.z + dz / hd * sp * dt;
+        if (m.fly || !insideBld(tmp3.set(nx, 1, nz), m.S * 0.4)) { p.x = nx; p.z = nz; }
+        else { m.wander += 1.2; const a = Math.atan2(dz, dx) + (Math.random() < 0.5 ? 1.3 : -1.3); const tx = p.x + Math.cos(a) * sp * dt, tz = p.z + Math.sin(a) * sp * dt; if (!insideBld(tmp3.set(tx, 1, tz), m.S * 0.4)) { p.x = tx; p.z = tz; } }
+        if (!m.fly && !m.final) { const deck = shipDeckAt(p.x, p.z); p.y = deck !== null && m.ally ? deck : Math.max(0, mtnH(p.x, p.z)); if (isSea(p.x, p.z) && !m.ally) { p.x -= dx / hd * sp * dt; p.z -= dz / hd * sp * dt; } }
+      }
+      m.g.lookAt(tmp3.set(tgt.x, p.y, tgt.z));
+      // うごきの アニメ
+      m.ph += dt * (sp > 0 ? 6 + sp * 0.4 : 2);
+      m.legs.forEach((l, k) => { l.rotation.x = Math.sin(m.ph + (k % 2 ? 0 : Math.PI) + Math.floor(k / 2) * 1.3) * (sp > 0 ? 0.5 : 0.08); });
+      m.wings.forEach((w, k) => { w.rotation.z = Math.sin(now / 160) * 0.5 * (k ? -1 : 1); });
+      if (K.blob) m.g.scale.set(1 + Math.sin(m.ph) * 0.06, 1 - Math.sin(m.ph) * 0.06, 1 + Math.sin(m.ph) * 0.06);
+      // こうげき
+      if (m.ally) {
+        if (m.foe && m.foe.alive && monDist(m.foe, m.center()) < m.S * 0.5 + 2 && m.atkCD <= 0) { m.atkCD = 0.9; hitMon(m.foe, 1 + Math.floor(K.hp / 8), m.foe.center()); }
+      } else {
+        const d = monDist(m, me);
+        if (d < 1.2 && m.atkCD <= 0) { m.atkCD = 1.4; hurt(m.center()); }
+        if ((m.boss || m.final) && m.fire <= 0 && d < (m.final ? 120 : 70)) {
+          m.fire = m.final ? 2.2 : 3.5 + Math.random();
+          const c = m.center(), dir = tmp2.copy(me).sub(c).normalize();
+          for (const a of m.final ? [-0.2, -0.1, 0, 0.1, 0.2] : [-0.12, 0, 0.12]) {
+            let b = bullets.find(o => o.life <= 0);
+            if (!b) { b = { m: new T.Mesh(bulGeo, bulMat), v: new T.Vector3(), life: 0 }; b.m.add(new T.Mesh(haloGeo, haloMat)); scene.add(b.m); bullets.push(b); }
+            b.m.position.copy(c); b.v.copy(dir).applyAxisAngle(UP, a).multiplyScalar(m.final ? 34 : 26); b.life = 4; b.m.visible = true;
+          }
+          for (let k = 0; k < 8; k++) emitFx('fire', c);
+        }
+        // こちらの こうげき
+        const reach = (slashKind === 'thrust' ? W.radius + 2 : W.radius) + 0.5;
+        if (slashT > 0 && d < reach && m.hitBy !== slashId) { m.hitBy = slashId; hitMon(m, W.dmg, me); if (!m.alive) continue; }
+        else if (atkT > 0 && atkTarget === m && d < 2.5) {
+          atkT = 0; atkTarget = null;
+          tmp3.set(pos.x - p.x, 0, pos.z - p.z); const hl = tmp3.length() || 1;
+          vel.set(tmp3.x / hl * 8, 13, tmp3.z / hl * 8); grounded = false; hoverT = 0.25; airFlip = 0.45;
+          startSlash(true); m.hitBy = slashId; hitMon(m, W.dmg, me); if (!m.alive) continue;
+        }
+        if (!m.boss && !m.final && m.hp <= m.max * 0.4 && d < capD) { capD = d; captureTarget = m; }
+      }
+    }
+    // みため
+    if (m.flash > 0) { m.flash -= dt; for (const mt of m.mats) mt.emissive.setRGB(0.8, 0.8, 0.8); } else for (const mt of m.mats) mt.emissive.setRGB(0, 0, 0);
+    const show = m.boss || m.final || m.ally || m.hp < m.max;
+    m.bar.visible = show && m.g.position.distanceTo(pos) < 120;
+    if (m.bar.visible) { m.bar.position.copy(m.center()).y += m.S * (m.fly ? 0.6 : 0.8) + 1.2; m.bar.quaternion.copy(camera.quaternion); m.fg.scale.x = m.barW * Math.max(0, m.hp) / m.max; }
+  }
+  const showCap = !!captureTarget && running && !paused;
+  if (showCap !== updateStory.cap) { updateStory.cap = showCap; $('capt').style.display = showCap ? 'grid' : 'none'; }
+  $('storyHud').textContent = ISL_NAMES[curIsl] + '　カケラ ' + shardCount() + '/10';
+}
+
 // ============ リセットと開始 ============
 function reset() {
   const b = bld(0, 0);
@@ -3648,17 +4204,16 @@ function reset() {
   bullets.forEach(b2 => { b2.life = 0; b2.m.visible = false; });
   camInit = false;
 }
-$('go').onclick = () => {
-  $('over').style.display = 'none';
-  if (dead) { reset(); dead = false; }
-  running = true;
-};
+$('go').onclick = () => { $('over').style.display = 'none'; startFree(); };
+$('goStory').onclick = () => { $('over').style.display = 'none'; startStory(); };
+$('allyBtn').onclick = () => { if (running) openPanel('allies', 'なかまを よぶ'); };
+holdBtn('capt', tryCapture);
 
 // ============ オートセーブ ============
 // ばしょ・たいりょく・ガス・スコア・こわれた ビルを じどうで セーブ（おかね・アイテム・ぶきは いつも セーブ ずみ）
 const RUN_KEY = 'cityswing-run-v1';
 function saveRun() {
-  if (!running || dead) return;
+  if (!running || dead || STORY) return; // ストーリーは しまごとに セーブ ずみ
   try { localStorage.setItem(RUN_KEY, JSON.stringify({ x: pos.x, y: pos.y, z: pos.z, yaw, hp, gas, score, kills, d: [...destroyed] })); } catch (e) {}
   persist();
 }
@@ -3719,6 +4274,7 @@ function frame(now) {
     updateShots(fdt); updatePickups(fdt, now);
     shootT -= dt; shootCD -= dt; landT -= dt;
     if (running) updateDragons(wdt, now);
+    if (running) updateStory(wdt, now);
   }
   if (!paused) updateWorld(act ? wdt : dt * 0.5, now);
   const ni = Math.round(pos.x / CELL), nj = Math.round(pos.z / CELL);
@@ -3759,7 +4315,7 @@ function frame(now) {
 
 reset();
 coopInit();
-if (loadRun()) { $('go').textContent = 'つづきから'; $('msg').textContent = 'まえの つづきから はじまります（10びょう ごとに じどうで セーブ）'; }
+if (loadRun()) { $('go').textContent = 'フリー（つづきから）'; $('msg').textContent = 'まえの つづきから はじまります（10びょう ごとに じどうで セーブ）'; }
 equipWeapon(save.weapon);
 applyQuality();
 requestAnimationFrame(frame);
