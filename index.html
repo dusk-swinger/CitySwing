@@ -502,7 +502,7 @@ function updateCity(ni, nj) {
     else if (b.type === 'rubble') m.material = RUBBLE;
     else { m.material = b.type === 'house' ? HOUSE[b.c] : FAC[b.st][b.c]; }
     m.position.set(b.x, b.bh / 2, b.z);
-    m.visible = b.type !== 'mountain' && b.type !== 'sea' && b.type !== 'empty';
+    m.visible = b.type !== 'mountain' && b.type !== 'sea' && b.type !== 'empty' && b.type !== 'bigtree'; // おおきな きは まとめて えがく
     live.set(k, m);
     if (b.type === 'shop' || b.type === 'forge') specials.set(k, makeSpecial(b));
   }
@@ -569,6 +569,23 @@ function rebuildDeco() {
   };
   for (const key of live.keys()) {
     const [i, j] = key.split(',').map(Number), b = bld(i, j);
+    if (STORY) {
+      if (b.type === 'bigtree') {
+        // おおきな き：ふとい みき ＋ おおきな はっぱ
+        if (nt < MAXT) { M.compose(P.set(b.x, b.h * 0.5, b.z), Q, S.set(b.hw / 0.28, b.h / 3, b.hw / 0.28)); trunks.setMatrixAt(nt++, M); }
+        const cr = b.crown, k = hash(i, j, 6);
+        for (const [ox, oy, oz, sc] of [[0, 0.15, 0, 1], [0.45, -0.35, 0.2, 0.7], [-0.35, -0.45, -0.3, 0.65]]) {
+          if (nc >= MAXT) break;
+          M.compose(P.set(b.x + ox * cr, b.h + oy * cr, b.z + oz * cr), Q, S.set(cr * sc / 1.9, cr * sc * 0.8 / 1.9, cr * sc / 1.9)); crowns.setMatrixAt(nc, M);
+          crowns.setColorAt(nc++, C.setHSL(0.27 + k * 0.06, 0.45, 0.2 + k * 0.08));
+        }
+      } else if (b.type === 'empty' && !isSea(b.x, b.z)) {
+        // ちいさな き（かざり）
+        const n = Math.floor(hash(i, j, 12) * 5);
+        for (let q = 0; q < n; q++) { const tx = b.x + (hash(i, j, 20 + q) - 0.5) * 44, tz = b.z + (hash(i, j, 40 + q) - 0.5) * 44; if (!isSea(tx, tz)) tree(tx, tz, 1.2 + hash(i, j, 60 + q) * 1.3, hash(i, j, 80 + q)); }
+      }
+      continue;
+    }
     if (LAB || b.type === 'empty') continue; // けんきゅう モードは かざりなし
     if (b.park) {
       for (let k = 0; k < 7; k++) tree(b.x + (hash(i, j, 20 + k) - 0.5) * 30, b.z + (hash(i, j, 40 + k) - 0.5) * 30, 0.9 + hash(i, j, 60 + k) * 0.6, hash(i, j, 80 + k));
@@ -677,6 +694,8 @@ const roadT = tex(cvs(512, 512, (g, w, h) => {
 const GN = 36;
 roadT.repeat.set(GN, GN); roadT.offset.set(0.5, 0.5);
 const ground = new T.Mesh(new T.PlaneGeometry(GN * CELL, GN * CELL), new T.MeshStandardMaterial({ map: roadT, roughness: 0.95 }));
+const forestT = tex(cvs(128, 128, (g, w, h) => { g.fillStyle = '#4f7d3a'; g.fillRect(0, 0, w, h); for (let k = 0; k < 2500; k++) { g.fillStyle = `hsl(${85 + Math.random() * 35},${35 + Math.random() * 20}%,${20 + Math.random() * 22}%)`; g.fillRect(Math.random() * w, Math.random() * h, 1, 2 + Math.random() * 3); } }));
+forestT.repeat.set(GN * 4, GN * 4); // もりの じめん
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
 scene.add(ground);
 
@@ -3063,13 +3082,14 @@ function drawMap(cv, range) {
   for (let i = i0 - range - 1; i <= i0 + range + 1; i++) for (let j = j0 - range - 1; j <= j0 + range + 1; j++) {
     const b = bld(i, j);
     let c;
-    if (STORY && b.type === 'empty') { g.fillStyle = isSea(b.x, b.z) ? '#3a7bd5' : '#d8c890'; g.fillRect(X(b.x - CELL / 2), Z(b.z - CELL / 2), CELL * k + 1, CELL * k + 1); continue; } // うみ と はまべ
+    if (STORY && b.type === 'empty') { g.fillStyle = isSea(b.x, b.z) ? '#3a7bd5' : Math.hypot(b.x - islC(islOf(b.x)), b.z) < ISL_R * 0.72 ? '#4f7d3a' : '#d8c890'; g.fillRect(X(b.x - CELL / 2), Z(b.z - CELL / 2), CELL * k + 1, CELL * k + 1); continue; } // うみ と はまべ
     if (b.type === 'sea' || b.type === 'mountain') {
       const mh = mtnH(b.x, b.z);
       g.fillStyle = b.type === 'sea' ? '#3a7bd5' : mh > 120 ? '#d9dde2' : mh > 70 ? '#8a8178' : '#4f7d3a';
       g.fillRect(X(b.x - CELL / 2), Z(b.z - CELL / 2), CELL * k + 1, CELL * k + 1);
       continue;
     }
+    if (b.type === 'bigtree') { g.fillStyle = '#4f7d3a'; g.fillRect(X(b.i * CELL - CELL / 2), Z(b.j * CELL - CELL / 2), CELL * k + 1, CELL * k + 1); g.fillStyle = '#2f6a3a'; g.beginPath(); g.arc(X(b.x), Z(b.z), Math.max(2, b.crown * k), 0, 7); g.fill(); continue; }
     if (b.type === 'rubble') c = '#6b6860'; else if (b.park) c = '#6aa84a'; else if (b.type === 'house') c = '#d8c3a0'; else if (b.type === 'shop') c = '#3effa0'; else if (b.type === 'forge') c = '#ff8a3a';
     else { const l = 52 + Math.min(30, b.h / 6); c = `hsl(225,8%,${l}%)`; }
     g.fillStyle = c; g.fillRect(X(b.x - b.hw), Z(b.z - b.hd), b.hw * 2 * k, b.hd * 2 * k);
@@ -3710,9 +3730,10 @@ function storyBld(i, j) {
   if (d > ISL_R * 0.72) return empty; // はまべと みなと
   if (isl === ISL_N && d < MTN_R + 15) return Object.assign(empty, { type: 'mountain' }); // きょだいな やま
   if (Math.abs(lx) < 30 && Math.abs(z) < 30) return empty; // しまの まんなかの ひろば
-  if (hash(i, j, 1) < 0.25) return empty;
-  const hw = (CELL - ROAD) / 2 - hash(i, j, 2) * 5, hd = (CELL - ROAD) / 2 - hash(i, j, 3) * 5, h = 30 + Math.pow(hash(i, j, 4), 1.4) * 100;
-  return { i, j, x, z, hw, hd, h, bh: h, roofH: 0, type: 'tower', park: false, c: Math.floor(hash(i, j, 5) * 6), st: hash(i, j, 7) < 0.5 ? 0 : 1 };
+  if (hash(i, j, 1) < 0.15) return empty;
+  // もりの おおきな き：みきが あたり・ワイヤーの かけさき（セルの なかで すこし ずらして しぜんに）
+  const rad = 1.8 + hash(i, j, 2) * 1.6, h = 35 + Math.pow(hash(i, j, 4), 1.3) * 70;
+  return { i, j, x: x + (hash(i, j, 8) - 0.5) * 20, z: z + (hash(i, j, 9) - 0.5) * 20, hw: rad, hd: rad, h, bh: h, roofH: 0, type: 'bigtree', park: false, c: Math.floor(hash(i, j, 5) * 6), st: 0, crown: 10 + hash(i, j, 3) * 8 };
 }
 function normStory() {
   const st = save.story && typeof save.story === 'object' ? save.story : {};
@@ -3990,6 +4011,7 @@ function setMode(story) {
   for (const d of dragons) { d.alive = false; d.g.visible = d.bar.visible = false; }
   rebuildWorld();
   $('storyHud').style.display = story ? 'block' : 'none';
+  ground.material.map = story ? forestT : roadT; ground.material.needsUpdate = true; // ストーリーは もり
 }
 function storyArrive(i) {
   removeShipExtras(); clearIsland();
