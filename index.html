@@ -65,6 +65,8 @@ canvas#gl{display:block;position:fixed;inset:0;width:100%;height:100%}
 #over ul{text-align:left;background:rgba(255,255,255,.78);border-radius:14px;padding:12px 14px 12px 30px;margin:0 0 16px;font-size:14.5px}
 #goStory{font:inherit;font-weight:800;color:#fff;background:#1f8f5f;border:2px solid #fff;border-radius:14px;font-size:20px;padding:0 34px;min-height:54px;cursor:pointer;min-width:240px}
 #capt{right:calc(max(16px,env(safe-area-inset-right)) + 100px);bottom:calc(max(22px,env(safe-area-inset-bottom)) + 200px);width:72px;height:72px;font-size:12px;background:radial-gradient(circle at 35% 30%,#ffe6a8,#e0a52c 60%,#8a5a10);display:none}
+#dlg{position:fixed;left:12px;right:12px;bottom:calc(max(22px,env(safe-area-inset-bottom)) + 10px);z-index:9;display:none;background:rgba(14,12,26,.88);border:2px solid rgba(255,255,255,.5);border-radius:16px;padding:14px 16px 10px;color:#fff;cursor:pointer;max-width:620px;margin:0 auto}
+#dlg .dn{font-weight:800;color:#ffd23a;font-size:15px;margin-bottom:4px}#dlg .dt{font-size:18px;line-height:1.7;min-height:3.4em}#dlg .dh{text-align:right;font-size:12px;opacity:.75}
 #fade{position:fixed;inset:0;z-index:8;background:#0c1222;color:#fff;display:grid;place-items:center;font-size:20px;font-weight:800;opacity:0;pointer-events:none;transition:opacity .5s;padding:20px;text-align:center}
 #go{min-width:240px;font:inherit;font-weight:800;color:#fff;background:#c24a1f;border:2px solid #fff;border-radius:14px;font-size:20px;padding:0 34px;min-height:54px;cursor:pointer}
 #msg{font-size:15px;margin:8px 0 0}
@@ -97,6 +99,7 @@ canvas#gl{display:block;position:fixed;inset:0;width:100%;height:100%}
 <div id="grab" class="act" role="button" aria-label="はりつく">はりつく</div>
 <div id="capt" class="act" role="button" aria-label="つかまえる">つかまえる</div>
 <div id="fade"></div>
+<div id="dlg" role="dialog" aria-live="polite"></div>
 <div id="panel"><div class="card"><div class="ph"><h2 id="ptitle"></h2><button class="sbtn" id="pclose" type="button">とじる</button></div><div id="pbody"></div></div></div>
 <div id="over">
   <div class="card">
@@ -332,20 +335,20 @@ const camera = new T.PerspectiveCamera(68, 1, 0.2, 520);
 // 空
 const sky = new T.Mesh(new T.SphereGeometry(500, 32, 16), new T.ShaderMaterial({
   side: T.BackSide, depthWrite: false, fog: false,
-  uniforms: { sunDir: { value: new T.Vector3(-0.6, 0.18, -0.78).normalize() } },
+  uniforms: { sunDir: { value: new T.Vector3(-0.6, 0.18, -0.78).normalize() }, tint: { value: new T.Color(1, 1, 1) } },
   vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-  fragmentShader: `varying vec3 vW; uniform vec3 sunDir;
+  fragmentShader: `varying vec3 vW; uniform vec3 sunDir; uniform vec3 tint;
     void main(){ vec3 d = normalize(vW - cameraPosition); float h = d.y;
       vec3 hor = vec3(0.94,0.71,0.56), mid = vec3(0.86,0.55,0.55), top = vec3(0.30,0.33,0.55);
       vec3 col = h > 0.0 ? mix(mix(hor, mid, smoothstep(0.0,0.18,h)), top, smoothstep(0.15,0.75,h)) : mix(hor, vec3(0.45,0.38,0.42), smoothstep(0.0,-0.3,h));
       float s = max(dot(d, sunDir), 0.0);
       col += vec3(1.0,0.75,0.45) * (pow(s, 600.0) * 2.0 + pow(s, 12.0) * 0.35);
-      gl_FragColor = vec4(col, 1.0); }`
+      gl_FragColor = vec4(col * tint, 1.0); }`
 }));
 sky.renderOrder = -1;
 scene.add(sky);
 
-scene.add(new T.HemisphereLight(0xffd9c0, 0x3a4050, 0.65));
+const hemi = new T.HemisphereLight(0xffd9c0, 0x3a4050, 0.65); scene.add(hemi);
 const sun = new T.DirectionalLight(0xffc49a, 1.25);
 sun.shadow.mapSize.set(1024, 1024);
 const sc = sun.shadow.camera; sc.left = -42; sc.right = 42; sc.top = 42; sc.bottom = -42; sc.near = 1; sc.far = 400;
@@ -520,7 +523,21 @@ function landMesh(mat) {
 }
 const mtnLand = landMesh(new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }));
 mtnLand.m.castShadow = true;
-const seaLand = landMesh(new T.MeshStandardMaterial({ color: 0x2f7fc0, roughness: 0.15, metalness: 0.35, transparent: true, opacity: 0.9 }));
+// なみの もよう（つなぎめの ない ノーマルマップ）
+const waveN = (() => {
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), img = g.createImageData(N, N), hgt = new Float32Array(N * N);
+  const W = [[1, 2, 0.5, 0.3], [3, -1, 0.35, 1.7], [-2, 3, 0.3, 2.5], [5, 4, 0.15, 0.9], [-6, 2, 0.12, 4.1], [7, -5, 0.08, 3.3], [2, 9, 0.07, 5.2]];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let h = 0; for (const [a, b, amp, ph] of W) h += amp * Math.sin(2 * Math.PI * (a * x + b * y) / N + ph); hgt[y * N + x] = h; }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = hgt[y * N + (x + 1) % N] - hgt[y * N + (x + N - 1) % N], dy = hgt[((y + 1) % N) * N + x] - hgt[((y + N - 1) % N) * N + x];
+    const nx = -dx * 1.6, ny = -dy * 1.6, nz = 1, l = Math.hypot(nx, ny, nz), o = (y * N + x) * 4;
+    img.data[o] = (nx / l * 0.5 + 0.5) * 255; img.data[o + 1] = (ny / l * 0.5 + 0.5) * 255; img.data[o + 2] = (nz / l * 0.5 + 0.5) * 255; img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(36, 36); return t;
+})();
+const seaLand = landMesh(new T.MeshStandardMaterial({ color: 0x1d5a86, roughness: 0.12, metalness: 0.45, transparent: true, opacity: 0.93, normalMap: waveN, normalScale: new T.Vector2(0.7, 0.7) }));
+function updateSea(dt, now) { waveN.offset.x += dt * 0.012; waveN.offset.y += dt * 0.007; seaLand.m.position.y = Math.sin(now / 1400) * 0.06; }
 const lc = new T.Color();
 function rebuildLand(ni, nj) {
   const cx = ni * CELL, cz = nj * CELL;
@@ -554,13 +571,13 @@ const ROOFC = [0x9c3b2e, 0x3f5873, 0x6b4a32, 0x4f6b4a, 0x8a5a3c, 0x55545e];
 function rebuildDeco() {
   let nt = 0, nc = 0, nr = 0, nu = 0;
   const M = new T.Matrix4(), Q = new T.Quaternion(), S = new T.Vector3(), P = new T.Vector3(), C = new T.Color();
-  const tree = (x, z, s, k) => {
+  const tree = (x, z, s, k, hsl) => {
     if (nt >= MAXT) return;
-    M.compose(P.set(x, 1.5 * s, z), Q, S.set(s, s, s)); trunks.setMatrixAt(nt++, M);
+    M.compose(P.set(x, 1.5 * s, z), Q, S.set(s, s, s)); trunks.setMatrixAt(nt, M); trunks.setColorAt(nt++, C.setHex(0xffffff));
     const offs = [[0, 3.5, 0, 1.15]];
     for (const [ox, oy, oz, sz] of offs) {
       M.compose(P.set(x + ox * s, oy * s, z + oz * s), Q, S.set(s * sz, s * sz * 1.05, s * sz)); crowns.setMatrixAt(nc, M);
-      crowns.setColorAt(nc++, C.setHSL(0.24 + k * 0.07, 0.42, 0.24 + k * 0.08 + oy * 0.01));
+      crowns.setColorAt(nc++, hsl ? C.setHSL(hsl[0] + k * 0.04, hsl[1], hsl[2] + k * 0.06) : C.setHSL(0.24 + k * 0.07, 0.42, 0.24 + k * 0.08 + oy * 0.01));
     }
   };
   const unit = (x, y, z, sx, sy, sz, col) => {
@@ -570,19 +587,22 @@ function rebuildDeco() {
   for (const key of live.keys()) {
     const [i, j] = key.split(',').map(Number), b = bld(i, j);
     if (STORY) {
+      const th = THEMES[islOf(b.x)];
       if (b.type === 'bigtree') {
-        // おおきな き：ふとい みき ＋ おおきな はっぱ
-        if (nt < MAXT) { M.compose(P.set(b.x, b.h * 0.5, b.z), Q, S.set(b.hw / 0.28, b.h / 3, b.hw / 0.28)); trunks.setMatrixAt(nt++, M); }
-        const cr = b.crown, k = hash(i, j, 6);
-        for (const [ox, oy, oz, sc] of [[0, 0.15, 0, 1], [0.45, -0.35, 0.2, 0.7], [-0.35, -0.45, -0.3, 0.65]]) {
-          if (nc >= MAXT) break;
-          M.compose(P.set(b.x + ox * cr, b.h + oy * cr, b.z + oz * cr), Q, S.set(cr * sc / 1.9, cr * sc * 0.8 / 1.9, cr * sc / 1.9)); crowns.setMatrixAt(nc, M);
-          crowns.setColorAt(nc++, C.setHSL(0.27 + k * 0.06, 0.45, 0.2 + k * 0.08));
-        }
+        // しまの テーマの はしら：みき ＋ はっぱ・いわの あたま・すいしょう
+        const k = hash(i, j, 6), cr = b.crown;
+        if (nt < MAXT) { M.compose(P.set(b.x, b.h * 0.5, b.z), Q, S.set(b.hw / 0.28, b.h / 3, b.hw / 0.28)); trunks.setMatrixAt(nt, M); trunks.setColorAt(nt++, C.setHex(th.trunk).offsetHSL(0, 0, (k - 0.5) * 0.08)); }
+        const blob = (ox, oy, oz, sx, sy, sz, col) => { if (nc >= MAXT) return; M.compose(P.set(b.x + ox, b.h + oy, b.z + oz), Q, S.set(sx / 1.9, sy / 1.9, sz / 1.9)); crowns.setMatrixAt(nc, M); crowns.setColorAt(nc++, col); };
+        if (th.crownOn) {
+          const sc = th.thin ? 0.55 : th.sparse ? 0.6 : 1;
+          const parts = th.sparse ? [[0, 0.1, 0, 1]] : [[0, 0.15, 0, 1], [0.45, -0.35, 0.2, 0.7], [-0.35, -0.45, -0.3, 0.65]];
+          for (const [ox, oy, oz, s2] of parts) blob(ox * cr * sc, oy * cr * sc, oz * cr * sc, cr * s2 * sc, cr * s2 * sc * 0.8, cr * s2 * sc, C.setHSL(th.crown[0] + k * 0.05, th.crown[1], th.crown[2] + k * 0.07));
+        } else if (th.rock) blob(0, 0, 0, b.hw * 2.6, b.hw * 1.2, b.hw * 2.4, C.setHex(th.trunk).offsetHSL(0, 0, -0.06)); // いわの あたま
+        else if (th.crystal) { blob(0, b.hw * 1.5, 0, b.hw * 1.4, b.hw * 4, b.hw * 1.4, C.setHex(0xcfc0ff)); blob(b.hw * 1.2, -b.h * 0.2, 0, b.hw, b.hw * 2.8, b.hw, C.setHex(0x8fe8ff)); } // すいしょう
       } else if (b.type === 'empty' && !isSea(b.x, b.z)) {
         // ちいさな き（かざり）
-        const n = Math.floor(hash(i, j, 12) * 5);
-        for (let q = 0; q < n; q++) { const tx = b.x + (hash(i, j, 20 + q) - 0.5) * 44, tz = b.z + (hash(i, j, 40 + q) - 0.5) * 44; if (!isSea(tx, tz)) tree(tx, tz, 1.2 + hash(i, j, 60 + q) * 1.3, hash(i, j, 80 + q)); }
+        const n = Math.floor(hash(i, j, 12) * (th.small + 1));
+        for (let q = 0; q < n; q++) { const tx = b.x + (hash(i, j, 20 + q) - 0.5) * 44, tz = b.z + (hash(i, j, 40 + q) - 0.5) * 44; if (!isSea(tx, tz)) tree(tx, tz, 1.2 + hash(i, j, 60 + q) * 1.3, hash(i, j, 80 + q), th.smallCol); }
       }
       continue;
     }
@@ -1916,10 +1936,14 @@ function insideBld(p, pad = 0) {
   return !b.park && Math.abs(p.x - b.x) < b.hw + pad && Math.abs(p.z - b.z) < b.hd + pad && p.y < b.h + pad ? b : null;
 }
 const RAD = 0.45, G = 26;
+let swimming = false;
+const SWIM_Y = -0.75;
 function collide() {
   const wasG = grounded;
   grounded = false; hitWall = null;
-  if (pos.y <= 0) { pos.y = 0; if (vel.y < 0) vel.y = 0; grounded = true; }
+  swimming = false;
+  if (pos.y <= SWIM_Y + 0.05 && isSea(pos.x, pos.z) && mtnH(pos.x, pos.z) <= 0) { pos.y = SWIM_Y; if (vel.y < 0) vel.y = 0; grounded = true; swimming = true; } // うみでは うかんで およぐ
+  else if (pos.y <= 0) { pos.y = 0; if (vel.y < 0) vel.y = 0; grounded = true; }
   // やまの うえを あるける
   const mh = mtnH(pos.x, pos.z);
   if (mh > 0 && (pos.y < mh || (wasG && vel.y <= 0.01 && pos.y - mh < 0.8))) { pos.y = mh; if (vel.y < 0) vel.y = 0; grounded = true; }
@@ -2172,7 +2196,7 @@ function jump() {
     vel.copy(wallN).multiplyScalar(11); vel.y = 12;
     return;
   }
-  if (grounded) { vel.y = 13; grounded = false; return; }
+  if (grounded) { vel.y = swimming ? 9 : 13; grounded = false; if (swimming) for (let k = 0; k < 8; k++) emitFx('gas', tmp3.copy(pos).addScaledVector(UP, 0.8)); return; }
   // 勢いがついているときは空中で急停止してその場に浮く
   if (!useGas(GAS.airJump)) return;
   hoverT = 0;
@@ -3152,6 +3176,7 @@ function floorBelow() {
 }
 function gasBrake(dt) {
   if (attached || stopped || vel.y > -16 || gas <= 0) return;
+  if (isSea(pos.x, pos.z) && mtnH(pos.x, pos.z) <= 0 && !shipDeckAt(pos.x, pos.z)) return; // うみには そのまま とびこめる
   const h = pos.y - floorBelow();
   if (h <= 0 || h > -vel.y * 0.45 + 2) return; // じめんが ちかく なったら
   vel.y = Math.min(-8, vel.y + 75 * dt); // ガスで ブレーキ
@@ -3159,6 +3184,7 @@ function gasBrake(dt) {
   if (Math.random() < 0.7) emitFx('gas', tmp3.copy(pos).addScaledVector(UP, 0.9).addScaledVector(side, (Math.random() < 0.5 ? -0.2 : 0.2)));
 }
 function onLand(vy) {
+  if (swimming) { if (vy < -6) for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; emitFx('gas', tmp3.set(pos.x + Math.cos(a) * 0.8, 0.3, pos.z + Math.sin(a) * 0.8)); } return; } // みずに とびこむ：しぶき（けがは しない）
   if (vy > -12) return;
   landT = 0.3; // ひざを まげて ちゃくち
   addShake(Math.min(0.6, -vy * 0.012));
@@ -3190,7 +3216,7 @@ function step(dt) {
   }
   { const a = -jx * 2.3 * dt; yaw += a; turnTravel(a); }
   setFwd();
-  if (grounded && !climbing) {
+  if (grounded && !climbing && !swimming) {
     groundT += dt;
     if (groundT > 1.0) gas = Math.min(GAS_MAX, gas + 45 * dt);
   } else groundT = 0;
@@ -3198,7 +3224,7 @@ function step(dt) {
   if (grounded && !attached) {
     hoverT = 0;
     const k = 1 - Math.exp(-dt * 7);
-    const wet = pos.y < 0.3 && isSea(pos.x, pos.z), top = wet ? 6 : 15;
+    const wet = swimming, top = wet ? 5.5 : 15;
     vel.x += (fwd.x * jy * top - vel.x) * k;
     vel.z += (fwd.z * jy * top - vel.z) * k;
     if (wet && Math.abs(jy) > 0.2 && Math.random() < 0.5) emitFx('ice', tmp3.copy(pos).addScaledVector(UP, 0.2));
@@ -3441,6 +3467,7 @@ function updateWorld(dt, now) {
       const w = Math.sin(now / 1000 * n.sp * 5 + n.ph) * 0.5;
       n.legL.rotation.x = w; n.legR.rotation.x = -w;
       n.armL.rotation.set(-w * 0.8, 0, -0.08); n.armR.rotation.set(w * 0.8, 0, 0.08);
+      p.y = Math.abs(Math.cos(now / 1000 * n.sp * 5 + n.ph)) * 0.05; // あるく たびに すこし はずむ
     }
   }
 }
@@ -3456,7 +3483,7 @@ function updateHeroBlob() {
   heroBlob.position.set(pos.x, fy + 0.04, pos.z);
   const sc = 1.1 + hgt * 0.04; heroBlob.scale.set(sc, 1, sc);
   heroBlobM.opacity = clamp(1 - hgt / 40, 0, 1) * (save.hq2 ? 0.55 : 1); // たかいほど うすく
-  heroBlob.visible = !climbing && !wallRun;
+  heroBlob.visible = !climbing && !wallRun && !swimming;
 }
 function animateHero(dt, now) {
   updateHeroBlob();
@@ -3470,7 +3497,7 @@ function animateHero(dt, now) {
   const face = heroFace;
   let lean = 0;
   const P = { body: ZERO, headG: ZERO, uaL: [0, 0, -0.12], laL: [0.2, 0, 0], uaR: [0.1, 0, 0.12], laR: [0.5, 0, 0], thL: ZERO, shL: ZERO, thR: ZERO, shR: ZERO };
-  let swordDown = false, swordRest = null, bob = 0, k = 1 - Math.exp(-dt * 16), airPose = false, sheathe = false;
+  let swordDown = false, swordRest = null, bob = 0, k = 1 - Math.exp(-dt * 16), airPose = false, sheathe = false, swimPose = false;
   if (wallRun) {
     // かべを よこに はしる：まえかがみで おおまたに はしる
     runPh += dt * wrSpd * 0.8;
@@ -3491,6 +3518,17 @@ function animateHero(dt, now) {
   } else if (attached || zipping || gZip) {
     lean = 0.15;
     Object.assign(P, { uaL: [0.5, 0, -0.35], laL: [1.1, 0, 0], uaR: [0.5, 0, 0.35], laR: [1.0, 0, 0], thL: [0.7, 0, -0.08], shL: [-0.6, 0, 0], thR: [0.4, 0, 0.08], shR: [-0.9, 0, 0] });
+  } else if (swimming) {
+    // およぐ：すすむ ときは クロール、とまって いる ときは たちおよぎ
+    swimPose = true; sheathe = true;
+    if (hs > 0.6) {
+      runPh += dt * 4.5;
+      Object.assign(P, { uaL: [-runPh % (Math.PI * 2), 0, -0.25], laL: [0.3, 0, 0], uaR: [-(runPh + Math.PI) % (Math.PI * 2), 0, 0.25], laR: [0.3, 0, 0], thL: [Math.sin(runPh * 2.2) * 0.35, 0, -0.05], shL: [-0.2, 0, 0], thR: [-Math.sin(runPh * 2.2) * 0.35, 0, 0.05], shR: [-0.2, 0, 0], headG: [0.9, 0, 0] });
+      if (Math.random() < 0.25) emitFx('gas', tmp3.copy(pos).addScaledVector(UP, 0.7));
+    } else {
+      const t2 = now / 380;
+      Object.assign(P, { uaL: [0.2, 0, -1.2 + Math.sin(t2) * 0.3], laL: [0.4, 0, 0], uaR: [0.2, 0, 1.2 - Math.sin(t2) * 0.3], laR: [0.4, 0, 0], thL: [0.4 + Math.sin(t2) * 0.4, 0, -0.1], shL: [-0.8, 0, 0], thR: [0.4 - Math.sin(t2) * 0.4, 0, 0.1], shR: [-0.8, 0, 0] });
+    }
   } else if (grounded) {
     swordRest = W.kind === 'gun' ? -Math.PI / 2 : W.kind ? null : -2.3;
     if (hs > 0.6 && hs < 7) {
@@ -3626,6 +3664,7 @@ function animateHero(dt, now) {
   for (const h of sheathHilts) h.visible = hideW; // さやに しまって いる ときは つかが みえる
   hero.position.copy(pos);
   hero.rotation.set(0, faceNow + spin, 0, 'YXZ');
+  if (swimPose && Math.hypot(vel.x, vel.z) > 0.6 && slashT <= 0) hero.rotation.x = -1.25; // クロールは からだを よこに
   if (wallRun) {
     // かべがわに からだを たおす（あしが かべに つく）
     const rx = Math.cos(faceNow), rz = -Math.sin(faceNow);
@@ -3717,6 +3756,31 @@ const ISL_N = 10, ISL_SP = 3000, ISL_R = 230, MTN_R = 170, MTN_H = 190;
 const ISL_NAMES = ['はじまりの しま', 'もりの しま', 'いわの しま', 'すなの しま', 'こおりの しま', 'ほのおの しま', 'かぜの しま', 'ぬまの しま', 'ほしの しま', 'やみの しま', 'さいごの しま'];
 const islOf = x => clamp(Math.round(x / ISL_SP), 0, ISL_N);
 const islC = i => i * ISL_SP;
+// ---- しまごとの テーマ ----
+const THEMES = [
+  { n: 'はじまり', ground: '#5f9a45', trunk: 0xffffff, crown: [0.27, 0.45, 0.24], crownOn: 1, rate: 0.15, hMin: 35, hVar: 70, rad: [1.8, 1.6], small: 4, fog: 0xf0b48e, sky: [1, 1, 1], sea: 0x1d5a86 },
+  { n: 'もり', ground: '#3f6a2e', trunk: 0xd8c8b0, crown: [0.3, 0.5, 0.17], crownOn: 1, rate: 0.05, hMin: 50, hVar: 70, rad: [2.4, 1.8], small: 6, fog: 0xa8c8a0, sky: [0.8, 0.95, 0.85], sea: 0x1d5a6a },
+  { n: 'いわ', ground: '#8a8178', trunk: 0x9a958e, rock: 1, rate: 0.2, hMin: 30, hVar: 80, rad: [4, 3], small: 0, fog: 0xb8b0a8, sky: [0.85, 0.85, 0.88], sea: 0x2a5a7a },
+  { n: 'すな', ground: '#d8c08a', trunk: 0xc8a070, rock: 1, rate: 0.35, hMin: 25, hVar: 55, rad: [3.5, 2.5], small: 1, smallCol: [0.2, 0.5, 0.3], fog: 0xf0d8a0, sky: [1.1, 1.0, 0.8], sea: 0x2a8aa0 },
+  { n: 'こおり', ground: '#e8f0f4', trunk: 0xbfe0f0, crown: [0.55, 0.2, 0.88], crownOn: 1, rate: 0.2, hMin: 30, hVar: 60, rad: [2.2, 1.6], small: 3, smallCol: [0.55, 0.2, 0.9], fog: 0xdfeaf2, sky: [0.85, 0.95, 1.15], sea: 0x3a7aa0 },
+  { n: 'ほのお', ground: '#3a2a24', trunk: 0x2a2624, rock: 1, lava: 1, rate: 0.25, hMin: 30, hVar: 70, rad: [3.2, 2.5], small: 0, fog: 0x7a3a2a, sky: [1.1, 0.6, 0.5], sea: 0x3a2a2a },
+  { n: 'かぜ', ground: '#8aa860', trunk: 0xb8b0a0, crown: [0.22, 0.4, 0.4], crownOn: 1, thin: 1, rate: 0.25, hMin: 60, hVar: 60, rad: [1.4, 0.8], small: 2, fog: 0xe0e8f0, sky: [0.95, 1.0, 1.1], sea: 0x2a6a9a },
+  { n: 'ぬま', ground: '#3a4a2a', trunk: 0x4a3a2a, crown: [0.2, 0.3, 0.2], crownOn: 1, sparse: 1, rate: 0.2, hMin: 30, hVar: 50, rad: [2, 1.5], small: 3, smallCol: [0.18, 0.3, 0.2], fog: 0x6a7a5a, sky: [0.7, 0.8, 0.65], sea: 0x2a3a2a },
+  { n: 'ほし', ground: '#2a2a4a', trunk: 0x9f8fff, crystal: 1, rate: 0.25, hMin: 30, hVar: 70, rad: [2.6, 2], small: 0, fog: 0x2a2a5a, sky: [0.45, 0.45, 0.8], sea: 0x1a2a5a },
+  { n: 'やみ', ground: '#24202a', trunk: 0x2a2030, crown: [0.78, 0.4, 0.2], crownOn: 1, rate: 0.12, hMin: 40, hVar: 70, rad: [2, 1.6], small: 4, smallCol: [0.78, 0.35, 0.18], fog: 0x3a2a4a, sky: [0.55, 0.4, 0.65], sea: 0x1a1a2a },
+  { n: 'さいご', ground: '#5f9a45', trunk: 0xffffff, crown: [0.27, 0.45, 0.24], crownOn: 1, rate: 0.15, hMin: 35, hVar: 70, rad: [1.8, 1.6], small: 3, fog: 0xd8a088, sky: [1, 0.85, 0.85], sea: 0x1d5a86 },
+];
+const themeTex = new Map();
+function applyTheme(i) {
+  const th = THEMES[i];
+  let t = themeTex.get(i);
+  if (!t) { t = tex(cvs(128, 128, (g, w, h) => { g.fillStyle = th.ground; g.fillRect(0, 0, w, h); speckle(g, w, h, 2600, 0.16); for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(${th.lava ? '255,90,20' : th.crystal ? '180,160,255' : '0,0,0'},${Math.random() * (th.lava || th.crystal ? 0.25 : 0.08)})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 3); } })); t.repeat.set(GN * 4, GN * 4); themeTex.set(i, t); }
+  ground.material.map = t; ground.material.needsUpdate = true;
+  scene.fog.color.setHex(th.fog);
+  sky.material.uniforms.tint.value.setRGB(...th.sky);
+  seaLand.m.material.color.setHex(th.sea);
+}
+function resetTheme() { ground.material.map = roadT; ground.material.needsUpdate = true; scene.fog.color.setHex(FOG); sky.material.uniforms.tint.value.setRGB(1, 1, 1); seaLand.m.material.color.setHex(0x1d5a86); }
 function storyMtn(x, z) {
   if (islOf(x) !== ISL_N) return 0;
   const d = Math.hypot(x - islC(ISL_N), z);
@@ -3730,9 +3794,10 @@ function storyBld(i, j) {
   if (d > ISL_R * 0.72) return empty; // はまべと みなと
   if (isl === ISL_N && d < MTN_R + 15) return Object.assign(empty, { type: 'mountain' }); // きょだいな やま
   if (Math.abs(lx) < 30 && Math.abs(z) < 30) return empty; // しまの まんなかの ひろば
-  if (hash(i, j, 1) < 0.15) return empty;
-  // もりの おおきな き：みきが あたり・ワイヤーの かけさき（セルの なかで すこし ずらして しぜんに）
-  const rad = 1.8 + hash(i, j, 2) * 1.6, h = 35 + Math.pow(hash(i, j, 4), 1.3) * 70;
+  const th = THEMES[isl];
+  if (hash(i, j, 1) < th.rate) return empty;
+  // しまの テーマの はしら（おおきな き・いわ・こおり・すいしょう）：あたり・ワイヤーの かけさき
+  const rad = th.rad[0] + hash(i, j, 2) * th.rad[1], h = th.hMin + Math.pow(hash(i, j, 4), 1.3) * th.hVar;
   return { i, j, x: x + (hash(i, j, 8) - 0.5) * 20, z: z + (hash(i, j, 9) - 0.5) * 20, hw: rad, hd: rad, h, bh: h, roofH: 0, type: 'bigtree', park: false, c: Math.floor(hash(i, j, 5) * 6), st: 0, crown: 10 + hash(i, j, 3) * 8 };
 }
 function normStory() {
@@ -3774,7 +3839,8 @@ function buildMon(kind, scale) {
   const pale = new T.MeshStandardMaterial({ color: K.c2, roughness: 0.8 });
   const eyeM = new T.MeshStandardMaterial({ color: 0x110000, emissive: kind === FINAL_KIND ? 0xff2aff : 0xffd23a, emissiveIntensity: 2 });
   const wingM = new T.MeshStandardMaterial({ color: K.c, roughness: 0.7, side: T.DoubleSide });
-  const g = new T.Group(), legs = [], wings = [];
+  const g = new T.Group(), legs = [], wings = [], hips = [], arms = [], heads = [];
+  let tailG = null;
   const add = (geo, m, par, x = 0, y = 0, z = 0) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; par.add(o); return o; };
   const legH = K.legs === 2 ? S * 0.5 : K.legs === 4 ? S * 0.38 : K.legs === 6 ? S * 0.22 : 0;
   const body = new T.Group(); g.add(body);
@@ -3796,7 +3862,7 @@ function buildMon(kind, scale) {
       const nl = (K.neck || 0) * S;
       if (nl > 0) { const nk = add(new T.CylinderGeometry(S * 0.1, S * 0.15, nl, 8), skin, body, hb.x, hb.y + nl * 0.4, hb.z + nl * 0.3); nk.rotation.x = 0.9; nk.rotation.z = -off * 0.6; hb.y += nl * 0.75; hb.z += nl * 0.6; hb.x += Math.sin(off) * nl * 0.5; }
       const hr = S * (K.head || 0.3);
-      const head = new T.Group(); head.position.copy(hb); body.add(head);
+      const head = new T.Group(); head.position.copy(hb); body.add(head); heads.push(head);
       if (K.box) add(new T.BoxGeometry(hr * 1.3, hr * 1.1, hr * 1.2), skin, head);
       else add(new T.SphereGeometry(hr * 0.6, 12, 10), skin, head).scale.set(0.9, 0.8, K.upright ? 0.9 : 1.4);
       for (const sx of [-1, 1]) add(new T.SphereGeometry(hr * 0.12, 8, 6), eyeM, head, sx * hr * 0.3, hr * 0.18, hr * (K.upright ? 0.5 : 0.6));
@@ -3808,24 +3874,33 @@ function buildMon(kind, scale) {
       if (K.trunk) { const t = add(new T.CylinderGeometry(hr * 0.06, hr * 0.14, hr * 1.2, 8), skin, head, 0, -hr * 0.55, hr * 0.8); t.rotation.x = 0.4; }
     }
     if (K.plates) for (let k = 0; k < 6; k++) { const p = add(new T.ConeGeometry(S * 0.12, S * 0.35, 4), pale, body, 0, S * 0.36, S * (0.4 - k * 0.16) * bl); p.scale.z = 0.3; }
-    if (K.tail) { let tz = -S * 0.5 * bl, tr = S * 0.18; for (let k = 0; k < 3; k++) { const t = add(new T.ConeGeometry(tr, S * 0.55, 8), skin, body, 0, -S * 0.05, tz); t.rotation.x = -Math.PI / 2; tz -= S * 0.45; tr *= 0.65; } }
+    if (K.tail) { tailG = new T.Group(); tailG.position.set(0, -S * 0.05, -S * 0.42 * bl); body.add(tailG); let tz = -S * 0.1, tr = S * 0.18; for (let k = 0; k < 3; k++) { const t = add(new T.ConeGeometry(tr, S * 0.55, 10), skin, tailG, 0, 0, tz); t.rotation.x = -Math.PI / 2; tz -= S * 0.45; tr *= 0.65; } } // しっぽ（ゆらす）
     if (K.claws) for (const sx of [-1, 1]) { const c = add(new T.SphereGeometry(S * 0.18, 8, 6), skin, body, sx * S * 0.55, 0, S * 0.45); c.scale.set(1, 0.6, 1.4); }
-    if (K.arms) for (const sx of [-1, 1]) { const a = new T.Group(); a.position.set(sx * S * 0.42, S * 0.35, 0); body.add(a); const ag = new T.CylinderGeometry(S * 0.08, S * 0.1, S * 0.7, 8); ag.translate(0, -S * 0.35, 0); add(ag, skin, a); legs.push(a); }
+    if (K.arms) for (const sx of [-1, 1]) { const a = new T.Group(); a.position.set(sx * S * 0.42, S * 0.35, 0); body.add(a); const ag = new T.CylinderGeometry(S * 0.08, S * 0.1, S * 0.7, 8); ag.translate(0, -S * 0.35, 0); add(ag, skin, a); arms.push(a); }
     if (K.wings) for (const sx of [-1, 1]) { const p = new T.Group(); p.position.set(sx * S * 0.25, S * 0.2, 0); p.scale.set(sx * S * 1.8, 1, S * 1.8); add(wingShapeG, wingM, p); body.add(p); wings.push(p); }
   }
-  // あし
+  // あし（ふともも・ひざ・すね・あし さき）
   if (legH > 0) {
-    const n = K.legs, lg = new T.CylinderGeometry(S * 0.07, S * 0.09, legH, 6); lg.translate(0, -legH / 2, 0);
+    const n = K.legs, thL = legH * 0.52, shL = legH * 0.48;
+    const tg = new T.CylinderGeometry(S * 0.1, S * 0.075, thL, 10); tg.translate(0, -thL / 2, 0);
+    const sg = new T.CylinderGeometry(S * 0.07, S * 0.05, shL, 8); sg.translate(0, -shL / 2, 0);
+    const fg = new T.BoxGeometry(S * 0.14, S * 0.05, S * 0.24);
     for (let k = 0; k < n; k++) {
       const side2 = k % 2 ? 1 : -1, row = Math.floor(k / 2), rows = n / 2;
-      const p = new T.Group();
-      p.position.set(side2 * S * (K.flat ? 0.5 : 0.22), legH, rows === 1 ? 0 : (0.5 - row / (rows - 1)) * S * (K.flat ? 0.6 : 0.7));
-      if (K.flat) p.rotation.z = side2 * 0.6;
-      add(lg, pale, p); g.add(p); legs.push(p);
+      const hip = new T.Group();
+      hip.position.set(side2 * S * (K.flat ? 0.5 : 0.22), legH, rows === 1 ? 0 : (0.5 - row / (rows - 1)) * S * (K.flat ? 0.6 : 0.7));
+      if (K.flat) hip.rotation.z = side2 * 0.6;
+      add(tg, skin, hip);
+      const knee = new T.Group(); knee.position.y = -thL; hip.add(knee);
+      add(sg, pale, knee); add(fg, pale, knee, 0, -shL, S * 0.05);
+      g.add(hip); legs.push(hip);
+      // あしの うごかしかた：2ほん＝こうご、4ほん＝ななめの くみ、6ほん＝さんきゃく
+      const off = n === 2 ? (k % 2) * Math.PI : n === 4 ? ((k % 2) ^ (row % 2)) * Math.PI : ((k + row) % 2) * Math.PI;
+      hips.push({ hip, knee, off, back: n === 2 || row > 0 });
     }
   }
   scene.add(g);
-  return { g, legs, wings, mats: [skin, pale], S, cy };
+  return { g, legs, wings, hips, arms, heads, tailG, body, mats: [skin, pale], S, cy };
 }
 const mons = [];
 let curIsl = 0, monRespawnT = 0, allyKind = null, captureTarget = null, captureCD = 0;
@@ -3966,7 +4041,7 @@ function buildShip() {
   // さんばし
   const pier = new T.Mesh(new T.BoxGeometry(45, 2.2, 8), SM(0x7a6a52, 0.9)); pier.position.set(cx + ISL_R - 2.5, 1.1, 0); pier.receiveShadow = true; g.parent.add(pier); ship.g.userData.pier = pier;
   // おなじ にんげんの なかま 3にん
-  const MATES = [['ごじょう', 0x2f6fd6, -4, 4], ['ドブカス', 0x8a4fd6, 4, 10], ['すくな', 0xd94a3a, 3, -4]];
+  const MATES = [['ごじょう', 0x2f6fd6, -4, 4], ['ドブカス', 0x8a4fd6, 4, 10], ['すくな', 0xd94a3a, 3, -4], ['リュウジ', 0x2a9d5c, -5, -6]];
   for (const [n, c, dx, dz] of MATES) {
     const a = buildAvatar(c, n); a.home = new T.Vector3(sx + dx, DECK_Y, dz); a.g.position.copy(a.home); a.cur.copy(a.home); a.lines = 0; a.mateName = n;
     mates.push(a);
@@ -4011,11 +4086,12 @@ function setMode(story) {
   for (const d of dragons) { d.alive = false; d.g.visible = d.bar.visible = false; }
   rebuildWorld();
   $('storyHud').style.display = story ? 'block' : 'none';
-  ground.material.map = story ? forestT : roadT; ground.material.needsUpdate = true; // ストーリーは もり
+  if (story) { ground.material.map = forestT; ground.material.needsUpdate = true; } else resetTheme(); // ストーリーは しまの テーマ
 }
 function storyArrive(i) {
   removeShipExtras(); clearIsland();
   curIsl = i; save.story.isl = i; persist();
+  applyTheme(i);
   rebuildWorld();
   buildShip();
   if (i === ISL_N) buildTree();
@@ -4063,12 +4139,42 @@ function armRelease() {
   else { c.obj.g.position.copy(c.obj.home); toast(c.obj.mateName + '「ひどい めに あった…」'); }
 }
 function shipDeckAt(x, z) { for (const b of extraBoxes) if (Math.abs(x - b.x) < b.hw && Math.abs(z - b.z) < b.hd) return b.h; return null; }
-const MATE_LINES = {
-  'ごじょう': () => [shardCount() < ISL_N ? `カケラは ${shardCount()}こ。のこり ${ISL_N - shardCount()}こ だね` : 'カケラが そろった。さいごの しまへ いこう', 'しまの ぬしを たおすと カケラが もらえる', 'まずは しまを ひとつずつ クリアしていこう'],
-  'ドブカス': () => ['ふねの いちばん うえの きかいで アームが うごかせるぜ', 'よわった モンスターは「つかまえる」で なかまに できるぞ', 'なかまは「なかま」ボタンで よびだせる'],
-  'すくな': () => ['さいごの しまには きょだいな やまが ある', 'やまの てっぺんの おおきな きに ワイヤーを かけて たたかえ', save.story.done ? 'よくやった。おまえの かちだ' : 'なぞの いきものは てっぺんで まっている'],
+const MATE_TALKS = {
+  'ごじょう': () => {
+    const n = shardCount();
+    if (save.story.done) return ['ほんとうに やったんだね。きみは さいこうだよ', 'さて、つぎは どこへ いこうか'];
+    if (n === 0) return ['やあ、めが さめた？ ぼくは ごじょう。きみと おなじで、なぞの いきものに つれて こられたんだ', 'この せかいには 10の しまが あって、それぞれに「ぬし」が いるらしい', 'ぬしを たおすと カケラが もらえる。まずは この しまの ぬしを さがそう'];
+    if (n < ISL_N) return [`カケラは ${n}こ。いい ちょうしだね`, `のこり ${ISL_N - n}こ。ふねの きかいで つぎの しまへ いけるよ`, 'むりは しないでね。あぶなく なったら ふねに もどっておいで'];
+    return ['カケラが ぜんぶ そろった！', 'さいごの しまには きょだいな やまが ある。てっぺんで まってるのは…たぶん ぼくらを つれて きた やつだ'];
+  },
+  'ドブカス': () => {
+    if (save.story.done) return ['へっ、やるじゃねえか。みなおしたぜ'];
+    return ['おう、オレは ドブカス。この ふねの きかいは オレに まかせな', 'ブリッジの いちばん うえの きかいで、まえの でっかい アームが うごかせるぜ', 'スティックで うごかして、アタックで つかむ。なんでも つかめるが…オレたちを つかむのは やめろよ', 'あと、よわった モンスターの ちかくで「つかまえる」を おせば なかまに できる。べんりだぜ'];
+  },
+  'すくな': () => {
+    if (save.story.done) return ['…ふん。おまえの かちだ。みとめて やる'];
+    if (shardCount() >= ISL_N) return ['いよいよだな', 'やまの てっぺんの おおきな きに ワイヤーを かけろ。そらで たたかわなければ やつには とどかん'];
+    return ['…すくなだ。なれあう つもりは ない', 'だが ひとつだけ おしえて やる。ぬしは ほかの やつらより かたい。たまも はいて くる', 'あたまを つかえ。たかい きの うえから しかければ、ゆうりに たたかえる'];
+  },
+  'リュウジ': () => {
+    if (save.story.done) return ['おつかれさま！ きょうは おいわいだね'];
+    return ['やあ、ぼくは リュウジ。ふねの みはりを してるんだ', 'しまごとに ようすが ぜんぜん ちがうんだよ。いわの しま、すなの しま、こおりの しま…', 'うみに おちても だいじょうぶ。およげるから、ふねまで もどって おいで'];
+  },
 };
-function talk(a) { const ls = MATE_LINES[a.mateName](); toast(a.mateName + '「' + ls[a.lines++ % ls.length] + '」'); }
+let dlgLines = [], dlgI = 0, dlgName = '';
+function talk(a) {
+  dlgLines = MATE_TALKS[a.mateName](); dlgI = 0; dlgName = a.mateName;
+  paused = true; showDlg();
+}
+function showDlg() {
+  const d = $('dlg');
+  d.style.display = 'block';
+  d.innerHTML = `<div class="dn">${esc(dlgName)}</div><div class="dt">${esc(dlgLines[dlgI])}</div><div class="dh">${dlgI < dlgLines.length - 1 ? 'タップで つぎへ ▼' : 'タップで おわる'}</div>`;
+}
+function nextDlg() {
+  if (dlgI < dlgLines.length - 1) { dlgI++; showDlg(); return; }
+  $('dlg').style.display = 'none'; paused = false;
+}
 // ---- おはなしの ページ ----
 let storyPages = [], storyPageI = 0, storyDone = null;
 function showPages(pages, onDone) {
@@ -4090,12 +4196,12 @@ const INTRO = [
   'きが つくと、そこは みた ことの ない なぞの せかい だった。',
   'うみに うかぶ 10の しま。それぞれの しまには「ぬし」が いる。',
   'ぬしを たおすと「カケラ」が てに はいる。10この カケラを あつめると、さいごの しまへ いけるらしい。',
-  'みなとの ふねには、おなじ ように つれて こられた なかまが いた。ごじょう、ドブカス、すくな だ。',
+  'みなとの ふねには、おなじ ように つれて こられた なかまが いた。ごじょう、ドブカス、すくな、リュウジ だ。',
 ];
 function storyEnding() {
   if (!save.owned.includes('shinwa')) save.owned.push('shinwa');
   persist();
-  showPages(['やまの てっぺんで、なぞの オウを たおした！', 'なぞの せかいに ひかりが もどって いく…', 'きみは さいきょうの ぶき「しんわの そうけん」を てに いれた！（アイテムで そうびできる）', 'ごじょう「やったね」　ドブカス「さすがだぜ」　すくな「…みとめて やる」', 'おわり　――　でも ぼうけんは まだ つづく。'], null);
+  showPages(['やまの てっぺんで、なぞの オウを たおした！', 'なぞの せかいに ひかりが もどって いく…', 'きみは さいきょうの ぶき「しんわの そうけん」を てに いれた！（アイテムで そうびできる）', 'ごじょう「やったね」　ドブカス「さすがだぜ」　すくな「…みとめて やる」　リュウジ「おいわいだ！」', 'おわり　――　でも ぼうけんは まだ つづく。'], null);
 }
 function startStory() {
   normStory();
@@ -4112,6 +4218,7 @@ function startFree() {
 function updateStory(dt, now) {
   if (!STORY) return;
   captureCD -= dt;
+  if (THEMES[curIsl].lava && Math.random() < 0.35) emitFx('fire', tmp3.set(pos.x + (Math.random() - 0.5) * 60, Math.max(0, mtnH(pos.x, pos.z)) + 0.3, pos.z + (Math.random() - 0.5) * 60)); // ようがんの ひのこ
   // アーム
   if (ship) {
     ship.turret.rotation.y = armYaw; ship.boom.rotation.x = -armPitch;
@@ -4127,7 +4234,14 @@ function updateStory(dt, now) {
       else o.g.position.copy(clawP).addScaledVector(UP, -2.6);
     }
     // なかまは こちらを むく
-    for (const a of mates) { if (armCarry && armCarry.obj === a) continue; const dx = pos.x - a.g.position.x, dz = pos.z - a.g.position.z; if (Math.hypot(dx, dz) < 10) a.g.rotation.y = Math.atan2(-dx, -dz); }
+    mates.forEach((a, idx) => {
+      if (armCarry && armCarry.obj === a) return;
+      const dx = pos.x - a.g.position.x, dz = pos.z - a.g.position.z;
+      if (Math.hypot(dx, dz) < 10) { let d2 = Math.atan2(-dx, -dz) - a.g.rotation.y; while (d2 > Math.PI) d2 -= Math.PI * 2; while (d2 < -Math.PI) d2 += Math.PI * 2; a.g.rotation.y += d2 * Math.min(1, dt * 4); } // こちらを みる
+      const br = Math.sin(now / 700 + idx * 1.7); // いきを する・すこし うごく
+      a.bodyG.position.y = 0.95 + br * 0.008; a.bodyG.rotation.y = Math.sin(now / 2300 + idx) * 0.15;
+      a.aL.rotation.set(Math.sin(now / 1500 + idx) * 0.08, 0, -0.12 - br * 0.03); a.aR.rotation.set(-Math.sin(now / 1500 + idx) * 0.08, 0, 0.12 + br * 0.03);
+    });
   }
   // モンスター
   if (curIsl < ISL_N && mons.filter(m => !m.ally && !m.boss).length < 6) { monRespawnT -= dt; if (monRespawnT <= 0) { monRespawnT = 20; spawnRoamer(); } }
@@ -4166,10 +4280,21 @@ function updateStory(dt, now) {
       }
       m.g.lookAt(tmp3.set(tgt.x, p.y, tgt.z));
       // うごきの アニメ
-      m.ph += dt * (sp > 0 ? 6 + sp * 0.4 : 2);
-      m.legs.forEach((l, k) => { l.rotation.x = Math.sin(m.ph + (k % 2 ? 0 : Math.PI) + Math.floor(k / 2) * 1.3) * (sp > 0 ? 0.5 : 0.08); });
-      m.wings.forEach((w, k) => { w.rotation.z = Math.sin(now / 160) * 0.5 * (k ? -1 : 1); });
-      if (K.blob) m.g.scale.set(1 + Math.sin(m.ph) * 0.06, 1 - Math.sin(m.ph) * 0.06, 1 + Math.sin(m.ph) * 0.06);
+      // あるきかた：あしの ながさに あわせた ほはば、ひざを まげて あしを あげる、からだが すこし はずむ
+      const mv = sp > 0 ? Math.min(1, sp / K.spd) : 0;
+      m.ph += dt * (sp > 0 ? (sp / Math.max(0.6, m.S * 0.45)) * 1.6 : 0);
+      const A = 0.15 + mv * 0.45;
+      for (const h of m.hips) {
+        const a2 = m.ph + h.off;
+        h.hip.rotation.x = Math.sin(a2) * A * mv;
+        h.knee.rotation.x = (h.back ? 1 : -1) * Math.max(0, Math.sin(a2 + 1.2)) * A * 1.4 * mv;
+      }
+      m.arms.forEach((a, k) => { a.rotation.x = Math.sin(m.ph + (k ? 0 : Math.PI)) * 0.5 * mv + 0.1; });
+      if (m.body && !K.blob) { m.body.position.y = m.cy + Math.abs(Math.sin(m.ph)) * m.S * 0.03 * mv; m.body.rotation.x = mv * 0.06; m.body.scale.y = 1 + Math.sin(now / 650 + m.wander) * 0.015; } // はずむ・いき
+      if (m.tailG) m.tailG.rotation.y = Math.sin(now / 500 + m.wander) * 0.25 + Math.sin(m.ph) * 0.1 * mv;
+      for (const hd2 of m.heads) hd2.rotation.x = Math.sin(m.ph * 2) * 0.05 * mv + Math.sin(now / 900 + m.wander) * 0.04;
+      m.wings.forEach((w, k) => { w.rotation.z = Math.sin(now / (m.final ? 260 : 170)) * 0.55 * (k ? -1 : 1); });
+      if (K.blob) { const bp = Math.sin(now / 220 + m.wander); m.g.scale.set(1 + bp * 0.07, 1 - bp * 0.09, 1 + bp * 0.07); }
       // こうげき
       if (m.ally) {
         if (m.foe && m.foe.alive && monDist(m.foe, m.center()) < m.S * 0.5 + 2 && m.atkCD <= 0) { m.atkCD = 0.9; hitMon(m.foe, 1 + Math.floor(K.hp / 8), m.foe.center()); }
@@ -4228,6 +4353,7 @@ function reset() {
 }
 $('go').onclick = () => { $('over').style.display = 'none'; startFree(); };
 $('goStory').onclick = () => { $('over').style.display = 'none'; startStory(); };
+$('dlg').addEventListener('pointerdown', e => { e.stopPropagation(); nextDlg(); });
 $('allyBtn').onclick = () => { if (running) openPanel('allies', 'なかまを よぶ'); };
 holdBtn('capt', tryCapture);
 
@@ -4315,7 +4441,7 @@ function frame(now) {
   if (canStop !== frame.cs) { frame.cs = canStop; $('stop').classList.toggle('off', !canStop); }
   animateHero(act ? fdt : 0, now);
   if (act && !stopped && hero.visible) { const n = save.hq2 ? 2 : 1; bladeFx(swordR, W, slashT > 0 ? n * 2 : n); if (swordL) bladeFx(swordL, W, n); }
-  updateFx(fdt);
+  updateFx(fdt); updateSea(fdt, now);
   coopTick(dt); updateAvatars(dt, now);
   drawWires(dt);
   updateCamera(dt);
