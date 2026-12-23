@@ -1983,7 +1983,18 @@ const RAD = 0.45, G = 26;
 let swimming = false;
 function shipDeckAt2(x, z) { for (const b of extraBoxes) if (Math.abs(x - b.x) < b.hw && Math.abs(z - b.z) < b.hd) return true; return false; }
 const SWIM_Y = -0.75;
+const shipSafe = new T.Vector3(); let shipIn = false;
+function shipInside(x, z) { const lx = Math.abs(x - shipX()); if (z < -SHL + 1.5) return false; if (z <= SHL - 30) return lx < SHW - 1.2; const t = (z - (SHL - 30)) / 42; return t < 1 && lx < (SHW - 1.2) * (1 - t * t); }
+function shipGate(x, z) { const lx = x - shipX(); return (lx < 0 && Math.abs(z) < 2.2) || (lx > 0 && z > -1.2 && z < 2); } // タラップと はしごの ところだけ でられる
+function shipFence() {
+  if (!STORY || !ship || armMode) { shipIn = false; return; }
+  const inside = shipInside(pos.x, pos.z);
+  if (inside) { if (pos.y > DECK_Y - 0.5) { shipIn = true; shipSafe.copy(pos); } return; }
+  if (shipIn && !attached && !gZip && !shipGate(pos.x, pos.z)) { pos.x = shipSafe.x; pos.z = shipSafe.z; vel.x = 0; vel.z = 0; } // ふちで とまる
+  else shipIn = false;
+}
 function collide() {
+  shipFence();
   const wasG = grounded;
   grounded = false; hitWall = null;
   swimming = false;
@@ -3244,7 +3255,7 @@ function step(dt) {
   if (keys.has('KeyD')) jx += 1;
   jx = clamp(jx, -1, 1); jy = clamp(jy, -1, 1);
   climbCD -= dt; invT -= dt; atkT -= dt;
-  if (armMode) { armYawV += (-jx * 0.7 - armYawV) * Math.min(1, dt * 2.5); armPitchV += (jy * 0.35 - armPitchV) * Math.min(1, dt * 3); armYaw += armYawV * dt; armPitch = clamp(armPitch + armPitchV * dt, 0.12, 1.2); vel.set(0, 0, 0); return; } // クレーン：おもさの ある うごき
+  if (armMode) { armYawV += (-jx * 0.7 - armYawV) * Math.min(1, dt * 2.5); armPitchV += (-jy * 0.35 - armPitchV) * Math.min(1, dt * 3); armYaw += armYawV * dt; armPitch = clamp(armPitch + armPitchV * dt, 0.12, 1.2); vel.set(0, 0, 0); return; } // クレーン：おもさの ある うごき
   if (climbing) { climbStep(dt, jx, jy); return; }
   if (wallRun) { wallRunStep(dt); return; }
   if (gZip) { giantZipStep(dt); return; }
@@ -3752,7 +3763,20 @@ const camLook = new T.Vector3();
 const PITCH_MIN = -1.35; // みあげられる かくど（やく 77ど）
 let shake = 0;
 function addShake(a) { shake = Math.min(1, shake + a); }
+const craneCam = new T.Vector3(), craneLook = new T.Vector3();
 function updateCamera(dt) {
+  if (armMode && ship) {
+    const tp = ship.turret.getWorldPosition(tmp3), dx = clawP.x - tp.x, dz = clawP.z - tp.z, dl = Math.hypot(dx, dz) || 1;
+    const back = 15, hgt = 16;
+    const want = tmp4v.set(clawP.x - dx / dl * back, Math.max(clawP.y, surf2(clawP.x, clawP.z)) + hgt, clawP.z - dz / dl * back);
+    const look = tmp2.set(clawP.x + dx / dl * 3, surf2(clawP.x, clawP.z) + 1, clawP.z + dz / dl * 3);
+    const k = 1 - Math.exp(-dt * 4);
+    craneCam.lerp(want, k); craneLook.lerp(look, k);
+    camera.position.copy(craneCam); camera.lookAt(craneLook);
+    if (Math.abs(camera.fov - 60) > 0.1) { camera.fov = 60; camera.updateProjectionMatrix(); }
+    camera.updateMatrixWorld(); sky.position.copy(camera.position); updateClouds(dt);
+    return;
+  }
   lockOnCam(dt); atkCam(dt);
   // プレイヤーを いつも がめんの まんなかに（からだの まんなかを みる。ずらさない・おくれない）
   camRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -4266,6 +4290,11 @@ function buildShip() {
     fingers.push(f);
   }
   const hookRopes = [-0.3, 0.3].map(() => add(unitRod(0.06, 4), ropeM, world, 0, 0, 0, false));
+  // ねらいの わ（フックの まっした）と ガイドの せん
+  const markM = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false, side: T.DoubleSide });
+  const mark = add(new T.RingGeometry(1.4, 1.9, 32), markM, world, 0, 0, 0, false); mark.rotation.x = -Math.PI / 2; mark.renderOrder = 997;
+  const markIn = add(new T.CircleGeometry(0.35, 16), markM, mark, 0, 0, 0, false);
+  const guide = add(unitRod(0.05, 4), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthTest: false }), world, 0, 0, 0, false); guide.renderOrder = 996;
   // さんばしと タラップ
   const hullSide = sx - SHW, pierX0 = cx + ISL_R - 25, pierHw = (hullSide - pierX0) / 2;
   add(new T.BoxGeometry(pierHw * 2, 2.2, 8), new T.MeshStandardMaterial({ map: deckT, color: 0xb8a080, roughness: 0.9 }), world, pierX0 + pierHw, 1.1, 0);
@@ -4276,7 +4305,7 @@ function buildShip() {
   const lad = [0.6, 2.9, 5.2, 7.5, 9].map((h, k) => ({ x: sx + SHW + 1.2, z: 10 - k * 2.4, h }));
   add(mergeParts(lad.map(l => boxAt(2.4, 1, 2.4, l.x, l.h - 0.5, l.z))), steel, world);
   scene.add(world);
-  ship = { g, world, turret, boom, tip, ropeTop, hook, fingers, hookRopes, rams, luff, apex, beacon, radar, console: new T.Vector3(sx - 5.5, DECK_Y, CRANE_Z - 5.5), cab: new T.Vector3(-2.5, 2.4, 3.1), ropeL: 12, grip: 0.9, flot: [], flotT: 2 };
+  ship = { g, world, turret, boom, tip, ropeTop, hook, mark, guide, fingers, hookRopes, rams, luff, apex, beacon, radar, console: new T.Vector3(sx - 5.5, DECK_Y, CRANE_Z - 5.5), cab: new T.Vector3(-2.5, 2.4, 3.1), ropeL: 12, grip: 0.9, flot: [], flotT: 2 };
   // あたり
   const B = (x, z, hw, hd, h) => ({ x, z, hw, hd, h, bh: h, park: false, type: 'ship', i: 0, j: 0 });
   extraBoxes = [B(pierX0 + pierHw, 0, pierHw, 4, 2.2), B(sx, 0, SHW, SHL, DECK_Y), B(sx, SHL + 4, SHW * 0.5, 8, DECK_Y), B(sx, BZ, 12, 10, TOWER_Y), B(sx, CRANE_Z, 3.4, 3.4, DECK_Y + 4.2)];
@@ -4315,6 +4344,7 @@ function getFlot(f) {
   persist(); burst(f.g.position, [K.c, 0xffffff, 0xffe07a], 16, 14); toast(`${K.n}を ひきあげた！ ${msg} を てにいれた`);
   dropFlot(f);
 }
+function surf2(x, z) { const d = shipDeckAt(x, z); return d !== null ? d : isSea(x, z) ? 0.3 : Math.max(0, mtnH(x, z)); }
 function updateShip(dt, now) {
   const s2 = ship;
   s2.radar.rotation.y += dt * 1.2;
@@ -4337,6 +4367,16 @@ function updateShip(dt, now) {
   // つかみの ひらき
   const gripW = armCarry ? 0.12 : 0.85; s2.grip += (gripW - s2.grip) * Math.min(1, dt * 6);
   for (const f of s2.fingers) f.rotation.x = s2.grip;
+  // ねらいの わ：つかめる ものが あると みどり
+  s2.mark.visible = s2.guide.visible = armMode;
+  if (armMode) {
+    const hy = surf2(clawP.x, clawP.z);
+    s2.mark.position.set(clawP.x, hy + 0.5, clawP.z);
+    const can = !armCarry && !!findGrab(), dk = armCarry && (shipDeckAt(clawP.x, clawP.z) !== null || !isSea(clawP.x, clawP.z));
+    s2.mark.material.color.setHex(can ? 0x5aff7a : dk ? 0xffd23a : 0xffffff);
+    const pl = 1 + Math.sin(now / 160) * (can || dk ? 0.12 : 0.03); s2.mark.scale.set(pl, pl, pl);
+    aimRod(s2.guide, tmp3.set(clawP.x, hy + 0.5, clawP.z), tmp4v.copy(clawP));
+  }
   // ながれもの
   s2.flotT -= dt;
   if (s2.flotT <= 0 && s2.flot.length < 5) { s2.flotT = 6 + Math.random() * 6; spawnFlot(); }
@@ -4420,16 +4460,20 @@ function sailTo(i) {
   paused = true;
   setTimeout(() => { storyArrive(i); paused = false; setTimeout(() => { f.style.opacity = 0; }, 300); }, 900);
 }
-function enterArm() { closePanel(); armMode = true; hero.visible = false; vel.set(0, 0, 0); camPitch = 0.45; toast('スティック：クレーンを まわす・のばす　アタック：つかむ／はなす　ジャンプ：おわる'); }
-function exitArm() { armMode = false; if (armCarry) armRelease(); hero.visible = true; pos.copy(ship.console).add(tmp3.set(1.5, 0, 1.5)); vel.set(0, 0, 0); toast('クレーンの そうさを おわった'); }
+function enterArm() { closePanel(); armMode = true; hero.visible = false; vel.set(0, 0, 0); craneCam.copy(camera.position); craneLook.copy(clawP); toast('スティック：うえ＝とおく　した＝ちかく　よこ＝まわす　わが みどりで アタック＝つかむ　ジャンプ：おわる'); }
+function exitArm() { armMode = false; if (armCarry) armRelease(); hero.visible = true; pos.copy(ship.console).add(tmp3.set(1.5, 0, 1.5)); vel.set(0, 0, 0); camInit = false; toast('クレーンの そうさを おわった'); }
 const clawP = new T.Vector3();
-function armGrab() {
-  if (armCarry) { armRelease(); return; }
+function findGrab() {
   let best = 7, pick = null;
   for (const f of ship.flot) if (!f.landed) { const d = Math.hypot(f.g.position.x - clawP.x, f.g.position.z - clawP.z) + Math.max(0, clawP.y - f.g.position.y - 2.5); if (d < best) { best = d; pick = { kind: 'flot', obj: f }; } }
   for (const c of crates) if (c.g.visible) { const d = c.g.position.distanceTo(clawP); if (d < best) { best = d; pick = { kind: 'crate', obj: c }; } }
   for (const m of mons) if (m.alive && !m.final && !m.boss) { const d = m.center().distanceTo(clawP); if (d < best + m.S * 0.4) { best = d; pick = { kind: 'mon', obj: m }; } }
   for (const a of mates) { const d = tmp2.copy(a.g.position).addScaledVector(UP, 1).distanceTo(clawP); if (d < best) { best = d; pick = { kind: 'mate', obj: a }; } }
+  return pick;
+}
+function armGrab() {
+  if (armCarry) { armRelease(); return; }
+  const pick = findGrab();
   if (!pick) { toast('なにも つかめなかった'); return; }
   armCarry = pick; if (pick.kind === 'mon' || pick.kind === 'flot') pick.obj.carried = true;
   toast(pick.kind === 'mate' ? pick.obj.mateName + '「おい、はなせ！」' : pick.kind === 'flot' ? FLOT_KINDS[pick.obj.kind].n + 'を つかんだ！ かんぱんに おろそう' : 'つかんだ！');
