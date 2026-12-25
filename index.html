@@ -3151,6 +3151,8 @@ function checkNear() {
   }
   if (STORY && ship && !armMode) {
     if (pos.distanceTo(ship.console) < 4) near = { type: 'console' };
+    else if (Math.hypot(pos.x - ship.shop.x, pos.z - ship.shop.z - 1.5) < 4.5 && Math.abs(pos.y - DECK_Y) < 2) near = { type: 'shop' };
+    else if (Math.hypot(pos.x - ship.forge.x, pos.z - ship.forge.z - 1.5) < 4.5 && Math.abs(pos.y - DECK_Y) < 2) near = { type: 'forge' };
     else for (const a of mates) if (a.g.position.distanceTo(pos) < 4) near = { type: 'talk', who: a };
   }
   const show = !!near && running && !paused;
@@ -4357,8 +4359,45 @@ function buildShip() {
   const lad = [0.6, 2.9, 5.2, 7.5, 9].map((h, k) => ({ x: sx + SHW + 1.2, z: 10 - k * 2.4, h }));
   add(mergeParts(lad.map(l => boxAt(2.4, 1, 2.4, l.x, l.h - 0.5, l.z))), steel, world);
   scene.add(world);
+  // ===== アジトの せつび：ショップ と こうぼう =====
+  const signT = (txt, bg, fg) => tex(cvs(256, 64, (c, w, h) => { c.fillStyle = bg; c.fillRect(0, 0, w, h); c.strokeStyle = '#2a1808'; c.lineWidth = 6; c.strokeRect(3, 3, w - 6, h - 6); c.fillStyle = fg; c.font = 'bold 40px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, w / 2, h / 2 + 2); }), false);
+  const stripeT = tex(cvs(64, 16, (c, w, h) => { for (let x = 0; x < w; x += 16) { c.fillStyle = '#2ab8a8'; c.fillRect(x, 0, 8, h); c.fillStyle = '#f2ead8'; c.fillRect(x + 8, 0, 8, h); } }));
+  const SHOP = new T.Vector3(-8, DECK_Y, 13), FORGE = new T.Vector3(8, DECK_Y, 13);
+  { // ショップ：やたい と しまもようの やね
+    const sg = new T.Group(); sg.position.copy(SHOP); g.add(sg);
+    add(new T.BoxGeometry(4.6, 1.1, 2), craneM, sg, 0, 0.55, 0.9);
+    add(new T.BoxGeometry(4.8, 0.15, 2.2), white2, sg, 0, 1.15, 0.9, false);
+    for (const px of [-2.2, 2.2]) for (const pz of [-0.8, 1.8]) add(new T.CylinderGeometry(0.1, 0.1, 3.4, 6), white2, sg, px, 1.7, pz, false);
+    const aw = add(new T.BoxGeometry(5.2, 0.12, 3.4), new T.MeshStandardMaterial({ map: stripeT, roughness: 0.9 }), sg, 0, 3.5, 0.5); aw.rotation.x = -0.18;
+    const sgn = add(new T.PlaneGeometry(3.6, 0.9), new T.MeshStandardMaterial({ map: signT('ショップ', '#e8c060', '#3a2008') }), sg, 0, 4.2, 2.25, false);
+    for (let k = 0; k < 3; k++) add(new T.SphereGeometry(0.28, 8, 6), SM([0xd94a3a, 0x4ab0d9, 0xe8c040][k], 0.4), sg, -1.2 + k * 1.2, 1.5, 1.2, false); // しなもの
+    add(new T.CylinderGeometry(0.6, 0.6, 1.2, 10), barMat(), sg, 2.9, 0.6, -0.2);
+  }
+  { // こうぼう：かまど・えんとつ・かなとこ
+    const fg2 = new T.Group(); fg2.position.copy(FORGE); g.add(fg2);
+    const brick = new T.MeshStandardMaterial({ color: 0x8a4a32, map: stoneTex, roughness: 0.9 });
+    add(new T.BoxGeometry(3.2, 2.6, 2.4), brick, fg2, 0, 1.3, -0.4);
+    add(new T.CylinderGeometry(0.5, 0.7, 4, 10), brick, fg2, 0.8, 4.4, -0.8);
+    const glow = add(new T.BoxGeometry(1.4, 0.9, 0.1), new T.MeshStandardMaterial({ color: 0xff8a2a, emissive: 0xff5a10, emissiveIntensity: 2 }), fg2, 0, 1.1, 0.82, false);
+    add(new T.BoxGeometry(1.4, 0.4, 0.6), darkSteel, fg2, 0, 0.9, 2.0); add(new T.BoxGeometry(0.7, 0.6, 0.4), darkSteel, fg2, 0, 0.4, 2.0); // かなとこ
+    add(new T.PlaneGeometry(3.4, 0.85), new T.MeshStandardMaterial({ map: signT('こうぼう', '#3a2a1a', '#ffb050') }), fg2, 0, 3.0, 0.82, false);
+    ship_glow = glow;
+  }
+  // アジトの レベル（ぬしを たおすと ふねが にぎやかに なる）
+  const lv = shipLevel();
+  if (lv >= 2) { // いろとりどりの はた
+    const fl = [], cols = [0xd94a3a, 0xe8c040, 0x4ab0d9, 0x5ac85a, 0xc85ac8];
+    const line = (a, b, n) => { for (let k = 1; k < n; k++) { const t = k / n, pnt = a.clone().lerp(b, t); pnt.y -= Math.sin(t * Math.PI) * 4; const fgeo = new T.ConeGeometry(0.5, 1.2, 3); fgeo.rotateX(Math.PI); fgeo.translate(pnt.x, pnt.y - 0.6, pnt.z); fl.push([fgeo, cols[k % 5]]); } };
+    line(new T.Vector3(0, DECK_Y + 40, -14), new T.Vector3(0, DECK_Y + 9, SHL + 26), 26); line(new T.Vector3(0, DECK_Y + 40, -14), new T.Vector3(0, TOWER_Y + 20, BZ - 2), 12);
+    for (const c of cols) { const geos = fl.filter(f => f[1] === c).map(f => f[0]); if (geos.length) add(mergeParts(geos), new T.MeshStandardMaterial({ color: c, side: T.DoubleSide, roughness: 0.9 }), g, 0, 0, 0, false); }
+  }
+  if (lv >= 3) { // てすりの ランタン
+    const lg = []; for (let k = 0; k < pts.length - 1; k += 6) lg.push(new T.SphereGeometry(0.35, 8, 6).translate(pts[k].x * 0.985, DECK_Y + 1.7, -pts[k].y * 0.985));
+    add(mergeParts(lg), new T.MeshStandardMaterial({ color: 0xffd080, emissive: 0xffa030, emissiveIntensity: 1.6 }), g, 0, 0, 0, false);
+  }
+  if (lv >= 4) { sailM.color.setHex(0xf6d070); goldM.emissive.setHex(0x3a2800); } // きんいろの ほ
   const seaLife = buildSeaLife(world);
-  ship = { seaLife, g, world, turret, boom, tip, ropeTop, hook, mark, guide, fingers, hookRopes, rams, luff, apex, beacon, radar, console: new T.Vector3(sx - 5.5, DECK_Y, CRANE_Z - 5.5), cab: new T.Vector3(-2.5, 2.4, 3.1), ropeL: 12, grip: 0.9, flot: [], flotT: 2 };
+  ship = { seaLife, shop: SHOP.clone().add(g.position), forge: FORGE.clone().add(g.position), glow: ship_glow, g, world, turret, boom, tip, ropeTop, hook, mark, guide, fingers, hookRopes, rams, luff, apex, beacon, radar, console: new T.Vector3(sx - 5.5, DECK_Y, CRANE_Z - 5.5), cab: new T.Vector3(-2.5, 2.4, 3.1), ropeL: 12, grip: 0.9, flot: [], flotT: 2 };
   // あたり
   const B = (x, z, hw, hd, h) => ({ x, z, hw, hd, h, bh: h, park: false, type: 'ship', i: 0, j: 0 });
   extraBoxes = [B(pierX0 + pierHw, 0, pierHw, 4, 2.2), B(sx, 0, SHW, SHL, DECK_Y), B(sx, SHL + 4, SHW * 0.5, 8, DECK_Y), B(sx, BZ, 12, 10, TOWER_Y), B(sx, CRANE_Z, 3.4, 3.4, DECK_Y + 4.2)];
@@ -4366,14 +4405,18 @@ function buildShip() {
   for (const l of lad) extraBoxes.push(B(l.x, l.z, 1.2, 1.2, l.h));
   for (let k = 0; k < 8; k++) extraBoxes.push(B(sx + 9, -17 - k * 2, 1.5, 1, DECK_Y + 2.4 * (k + 1)));
   for (const [x, z, n] of CONT) extraBoxes.push(B(sx + x, z, 1.3, 6, DECK_Y + 2.6 * n));
+  extraBoxes.push(B(sx - 8, 13.9, 2.4, 1.1, DECK_Y + 1.2), B(sx + 8, 12.6, 1.7, 1.3, DECK_Y + 2.6)); // ショップの だい・こうぼうの かまど
   // なかま（ごじょう・ドブカス・すくな・リュウジ）
-  const MATES = [['ごじょう', 0x2f6fd6, -6, 10, DECK_Y], ['ドブカス', 0x8a4fd6, -3, CRANE_Z - 9, DECK_Y], ['すくな', 0xd94a3a, 0, 52, DECK_Y], ['リュウジ', 0x2a9d5c, 6, -4, DECK_Y]];
+  const MATES = [['ごじょう', 0x2f6fd6, -3, 3, DECK_Y], ['ドブカス', 0x8a4fd6, -3, CRANE_Z - 9, DECK_Y], ['すくな', 0xd94a3a, 0, 52, DECK_Y], ['リュウジ', 0x2a9d5c, 6, -4, DECK_Y]];
   for (const [n, c, dx, dz, y] of MATES) {
     const a = buildAvatar(c, n); a.home = new T.Vector3(sx + dx, y, dz); a.g.position.copy(a.home); a.cur.copy(a.home); a.lines = 0; a.mateName = n;
     mates.push(a);
   }
 }
 function removeShipExtras() {}
+let ship_glow = null;
+const barMat = () => new T.MeshStandardMaterial({ color: 0x8a5a30, map: craneT, roughness: 0.85 });
+function shipLevel() { return Math.min(4, 1 + Math.floor(shardCount() / 3)); }
 
 // ============ うみの いきもの：サメのぬし・さかな・サメの ひれ ============
 const finShapeG = (h, l) => { const s = new T.Shape(); s.moveTo(0, 0); s.quadraticCurveTo(l * 0.15, h * 0.7, -l * 0.35, h); s.quadraticCurveTo(-l * 0.25, h * 0.45, -l * 0.9, 0); s.closePath(); const g = new T.ExtrudeGeometry(s, { depth: 0.18, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 1, curveSegments: 8 }); g.translate(0, 0, -0.09); g.rotateY(-Math.PI / 2); return g; };
@@ -4529,6 +4572,7 @@ function updateShip(dt, now) {
   updateSeaLife(s2.seaLife, dt, now);
   if (curIsl < ISL_N && !mons.some(m => m.shark)) { sharkT -= dt; if (sharkT <= 0) { sharkT = 120; spawnShark(); } }
   s2.radar.rotation.y = Math.sin(now / 500) * 0.35; // はたが なびく
+  if (s2.glow) { s2.glow.material.emissiveIntensity = 1.6 + Math.sin(now / 70) * 0.3 + Math.sin(now / 23) * 0.2; if (Math.random() < dt * 4) emitFx('fire', tmp3.set(s2.forge.x + 0.8, DECK_Y + 6.5, s2.forge.z - 0.8)); }
   s2.beacon.material.emissiveIntensity = 1.2 + Math.sin(now / 90) * 0.2 + Math.sin(now / 37) * 0.15; // ランタンの ひ
   s2.turret.rotation.y = armYaw; s2.boom.rotation.x = -armPitch;
   s2.g.updateMatrixWorld(true);
@@ -4619,6 +4663,7 @@ function storyArrive(i) {
   rebuildWorld();
   buildShip();
   if (i === ISL_N) buildTree();
+  { const lv = shipLevel(); if ((save.story.shipLv || 1) < lv) { save.story.shipLv = lv; persist(); setTimeout(() => toast(`アジトせんが Lv${lv}に なった！ ふねが にぎやかに なったよ`), 1500); } }
   pos.set(shipX(), DECK_Y, 6); vel.set(0, 0, 0); yaw = Math.PI / 2; heroFace = yaw; camPitch = 0.22;
   attached = false; zipping = false; stopped = false; slowT = 0; grounded = true; climbing = false; wallRun = false; gZip = null; lockGiant = null; atkT = 0; atkTarget = null; slashT = 0;
   gas = GAS_MAX; invT = 0; hp = save.maxHp;
@@ -4674,7 +4719,7 @@ const MATE_TALKS = {
   'ごじょう': () => {
     const n = shardCount();
     if (save.story.done) return ['ほんとうに やったんだね。きみは さいこうだよ', 'さて、つぎは どこへ いこうか'];
-    if (n === 0) return ['やあ、めが さめた？ ぼくは ごじょう。きみと おなじで、なぞの いきものに つれて こられたんだ', 'この せかいには 10の しまが あって、それぞれに「ぬし」が いるらしい', 'ぬしを たおすと カケラが もらえる。まずは この しまの ぬしを さがそう'];
+    if (n === 0) return ['やあ、めが さめた？ ぼくは ごじょう。きみと おなじで、なぞの いきものに つれて こられたんだ', 'この せかいには 10の しまが あって、それぞれに「ぬし」が いるらしい', 'ぬしを たおすと カケラが もらえる。まずは この しまの ぬしを さがそう', 'この ふねは ぼくたちの アジトせん。まんなかに ショップと こうぼうが あるから つかってね', 'ぬしを たおして いくと、アジトせんも レベルアップして にぎやかに なるよ'];
     if (n < ISL_N) return [`カケラは ${n}こ。いい ちょうしだね`, `のこり ${ISL_N - n}こ。ふねの きかいで つぎの しまへ いけるよ`, 'むりは しないでね。あぶなく なったら ふねに もどっておいで'];
     return ['カケラが ぜんぶ そろった！', 'さいごの しまには きょだいな やまが ある。てっぺんで まってるのは…たぶん ぼくらを つれて きた やつだ'];
   },
@@ -4864,7 +4909,7 @@ function updateStory(dt, now) {
   }
   const showCap = !!captureTarget && running && !paused;
   if (showCap !== updateStory.cap) { updateStory.cap = showCap; $('capt').style.display = showCap ? 'grid' : 'none'; }
-  $('storyHud').textContent = ISL_NAMES[curIsl] + '　カケラ ' + shardCount() + '/10';
+  $('storyHud').textContent = ISL_NAMES[curIsl] + '　カケラ ' + shardCount() + '/10　アジトせん Lv' + shipLevel();
 }
 
 // ============ リセットと開始 ============
