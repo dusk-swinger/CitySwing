@@ -3907,6 +3907,8 @@ const MON = [
 ];
 const FINAL_KIND = 15;
 // しまごとの モンスター（うろうろ する 2しゅるい と ぬし）
+MON.push({ n: 'サメのぬし', c: 0x4f5f6e, c2: 0xe8e6dc, size: 4, hp: 70, spd: 3, legs: 0 });
+const SHARK_KIND = MON.length - 1;
 const ISL_MON = [[[5, 9], 0], [[0, 7], 1], [[6, 8], 2], [[7, 4], 3], [[8, 5], 13], [[9, 10], 11], [[4, 11], 12], [[5, 8], 14], [[10, 6], 10], [[12, 14], 6]];
 // うろこ・けの もよう（いろに かけあわせる はいいろの テクスチャ）
 const scaleTex = (() => { const t = tex(cvs(128, 128, (g, w, h) => {
@@ -4074,6 +4076,7 @@ function hitMon(m, n, at) {
 function killMon(m) {
   burst(m.center(), [MON[m.kind].c, MON[m.kind].c2, 0xffffff], m.boss || m.final ? 30 : 14, m.boss || m.final ? 30 : 18);
   const K = MON[m.kind];
+  if (m.shark) { save.gold += 300; save.items.crystal += 3; save.items.hipotion++; toast('サメのぬしを たおした！ 300ゴールド・けっしょう×3・とくせい かいふくやく'); score += 15; kills++; sharkT = 150; persist(); dropMon(m); return; }
   if (m.final) { dropMon(m); save.story.done = true; persist(); setTimeout(storyEnding, 900); return; }
   if (m.boss) {
     save.story.shards[curIsl] = true; save.gold += 200; save.items.crystal += 2;
@@ -4139,7 +4142,7 @@ function clearIsland() {
   mates = [];
   if (tree) { scene.remove(tree); tree = null; }
   if (armMode) { armMode = false; hero.visible = true; }
-  treeAnchors = []; extraBoxes = []; armCarry = null;
+  treeAnchors = []; extraBoxes = []; armCarry = null; sharkT = 45;
 }
 // いくつもの ぶひんを ひとつに まとめる（えがく かずを へらす）
 function mergeParts(parts) {
@@ -4158,21 +4161,29 @@ const unitRod = (r, seg = 8) => { const g = new T.CylinderGeometry(r, r, 1, seg)
 function aimRod(o, a, b) { const d = _mv.copy(b).sub(a), l = d.length() || 0.001; o.position.copy(a); o.quaternion.setFromUnitVectors(Y_AX, d.divideScalar(l)); o.scale.set(1, l, 1); }
 // ふねと クレーンの テクスチャ
 const hullT = (() => { const t = tex(cvs(512, 256, (g, w, h) => {
-  g.fillStyle = '#1e2d4a'; g.fillRect(0, 0, w, h); g.fillStyle = '#a3261f'; g.fillRect(0, h * 0.72, w, h * 0.28); g.fillStyle = '#e8e8e0'; g.fillRect(0, h * 0.7, w, 5); g.fillRect(0, 0, w, 10);
-  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2; for (let x = 0; x < w; x += 64) { g.beginPath(); g.moveTo(x, 10); g.lineTo(x, h); g.stroke(); } for (let y = 40; y < h; y += 46) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
-  for (let k = 0; k < 60; k++) { const x = Math.random() * w, y = 12 + Math.random() * h * 0.5, l = 20 + Math.random() * 70; const gr = g.createLinearGradient(0, y, 0, y + l); gr.addColorStop(0, 'rgba(140,70,30,0.45)'); gr.addColorStop(1, 'rgba(140,70,30,0)'); g.fillStyle = gr; g.fillRect(x, y, 1.5 + Math.random() * 2, l); }
-  speckle(g, w, h, 4000, 0.08);
+  // いたばりの せんたい・きんいろの おび・ほうもん・したは どうばん
+  for (let y = 0; y < h; y += 8) { const v = 70 + Math.random() * 25 | 0; g.fillStyle = `rgb(${v},${v * 0.62 | 0},${v * 0.36 | 0})`; g.fillRect(0, y, w, 8); g.fillStyle = 'rgba(20,10,4,0.55)'; g.fillRect(0, y, w, 1); for (let x = (y * 37) % 96; x < w; x += 96) g.fillRect(x, y, 1, 8); }
+  g.fillStyle = '#3f6a5a'; g.fillRect(0, h * 0.74, w, h * 0.26); speckle(g, w, h, 0, 0); for (let k = 0; k < 600; k++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '90,140,110' : '40,70,55'},0.5)`; g.fillRect(Math.random() * w, h * 0.74 + Math.random() * h * 0.26, 3, 2); }
+  g.fillStyle = '#c8952e'; g.fillRect(0, h * 0.16, w, 6); g.fillRect(0, h * 0.5, w, 5); g.fillStyle = '#1a1008'; g.fillRect(0, 0, w, 8);
+  for (let x = 20; x < w; x += 64) { g.fillStyle = '#7a1f14'; g.fillRect(x - 2, h * 0.27 - 2, 26, 24); g.fillStyle = '#0c0805'; g.fillRect(x, h * 0.27, 22, 20); } // ほうもん
+  speckle(g, w, h, 3000, 0.08);
 })); return t; })();
 const craneT = (() => { const t = tex(cvs(128, 128, (g, w, h) => {
-  g.fillStyle = '#e2a81e'; g.fillRect(0, 0, w, h); speckle(g, w, h, 1600, 0.1);
-  g.strokeStyle = 'rgba(70,45,0,0.55)'; g.lineWidth = 1.5; g.strokeRect(4, 4, w - 8, h - 8); g.beginPath(); g.moveTo(w / 2, 4); g.lineTo(w / 2, h - 4); g.stroke();
-  g.fillStyle = 'rgba(60,40,0,0.6)'; for (let x = 8; x < w; x += 10) { g.fillRect(x, 7, 2, 2); g.fillRect(x, h - 9, 2, 2); }
-  for (let k = 0; k < 20; k++) { g.fillStyle = `rgba(90,60,30,${Math.random() * 0.25})`; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 2 + Math.random() * 8, 0, 7); g.fill(); }
+  // きの ぶざい と てつの おび
+  for (let x = 0; x < w; x += 16) { const v = 110 + Math.random() * 30 | 0; g.fillStyle = `rgb(${v},${v * 0.68 | 0},${v * 0.42 | 0})`; g.fillRect(x, 0, 16, h); g.fillStyle = 'rgba(30,15,5,0.5)'; g.fillRect(x, 0, 1, h); for (let k = 0; k < 6; k++) { g.fillStyle = 'rgba(40,20,8,0.18)'; g.fillRect(x + Math.random() * 16, 0, 1, h); } }
+  g.fillStyle = '#26221e'; g.fillRect(0, 10, w, 8); g.fillRect(0, h - 18, w, 8); g.fillStyle = '#b08a3a'; for (let x = 6; x < w; x += 16) { g.fillRect(x, 12, 3, 3); g.fillRect(x, h - 16, 3, 3); }
+  speckle(g, w, h, 900, 0.1);
 })); return t; })();
-const hazT = tex(cvs(64, 64, (g, w, h) => { g.fillStyle = '#e8b81e'; g.fillRect(0, 0, w, h); g.fillStyle = '#151515'; for (let k = -4; k < 8; k++) { g.beginPath(); g.moveTo(k * 16, 0); g.lineTo(k * 16 + 8, 0); g.lineTo(k * 16 + 8 + h, h); g.lineTo(k * 16 + h, h); g.fill(); } speckle(g, w, h, 300, 0.15); }));
+const hazT = tex(cvs(64, 64, (g, w, h) => { g.fillStyle = '#2e2a26'; g.fillRect(0, 0, w, h); speckle(g, w, h, 500, 0.2); g.fillStyle = '#b08a3a'; for (let x = 4; x < w; x += 12) for (let y = 4; y < h; y += 12) { g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); } g.fillStyle = 'rgba(120,60,20,0.25)'; for (let k = 0; k < 10; k++) g.fillRect(Math.random() * w, Math.random() * h, 6, 2); })); // てつと しんちゅうの びょう
 const deckT = (() => { const t = tex(cvs(128, 128, (g, w, h) => { g.fillStyle = '#8d6e4a'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 8) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,230,200'},${0.05 + Math.random() * 0.08})`; g.fillRect(x, 0, 8, h); g.fillStyle = 'rgba(30,20,10,0.6)'; g.fillRect(x, 0, 1, h); g.fillRect(x, (x * 7) % h, 8, 1); } speckle(g, w, h, 1500, 0.08); })); t.repeat.set(0.12, 0.12); return t; })();
-const contT = tex(cvs(64, 64, (g, w, h) => { g.fillStyle = '#ddd'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 4) { g.fillStyle = x % 8 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.25)'; g.fillRect(x, 0, 2, h); } speckle(g, w, h, 400, 0.15); }));
-const bridgeT = (() => { const t = tex(cvs(256, 256, (g, w, h) => { g.fillStyle = '#e9e7df'; g.fillRect(0, 0, w, h); for (let y = 0; y < 4; y++) { g.fillStyle = '#1d2a36'; for (let x = 12; x < w - 12; x += 22) g.fillRect(x, 20 + y * 62, 14, 18); g.fillStyle = 'rgba(0,0,0,0.15)'; g.fillRect(0, 58 + y * 62, w, 3); } speckle(g, w, h, 1200, 0.06); })); return t; })();
+const contT = tex(cvs(64, 64, (g, w, h) => { g.fillStyle = '#a07a4a'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 16) { g.fillStyle = 'rgba(40,20,5,0.5)'; g.fillRect(0, y, w, 1.5); } g.strokeStyle = '#4a3018'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4); g.beginPath(); g.moveTo(2, 2); g.lineTo(w - 2, h - 2); g.stroke(); speckle(g, w, h, 400, 0.12); })); // きばこ
+const bridgeT = (() => { const t = tex(cvs(256, 256, (g, w, h) => {
+  // ともの やぐら：きの かべ・アーチの まど（あかりが ともる）・きんの かざり
+  for (let y = 0; y < h; y += 8) { const v = 85 + Math.random() * 20 | 0; g.fillStyle = `rgb(${v},${v * 0.6 | 0},${v * 0.34 | 0})`; g.fillRect(0, y, w, 8); g.fillStyle = 'rgba(20,10,4,0.5)'; g.fillRect(0, y, w, 1); }
+  for (let r = 0; r < 3; r++) { const y0 = 26 + r * 80; g.fillStyle = '#c8952e'; g.fillRect(0, y0 + 46, w, 4);
+    for (let x = 16; x < w - 16; x += 40) { g.fillStyle = '#3a2410'; g.fillRect(x - 3, y0 - 3, 26, 40); g.fillStyle = '#ffc870'; g.beginPath(); g.moveTo(x, y0 + 34); g.lineTo(x, y0 + 10); g.arc(x + 10, y0 + 10, 10, Math.PI, 0); g.lineTo(x + 20, y0 + 34); g.fill(); g.fillStyle = '#3a2410'; g.fillRect(x + 9, y0, 2, 34); g.fillRect(x, y0 + 18, 20, 2); } }
+  speckle(g, w, h, 1500, 0.07);
+})); return t; })();
 const FLOT_KINDS = [{ n: 'たる', c: 0x7a4a26 }, { n: 'きばこ', c: 0x9a7040 }, { n: 'たからばこ', c: 0xc89a2a }];
 function buildShip() {
   const sx = shipX(), cx = islC(curIsl);
@@ -4180,9 +4191,9 @@ function buildShip() {
   const world = new T.Group(); // せかいの ざひょうで おく もの（さんばし・フック・ロープ・ながれもの）
   const add = (geo, m, par, x = 0, y = 0, z = 0, sh = true) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = sh; o.receiveShadow = true; par.add(o); return o; };
   const hullM = new T.MeshStandardMaterial({ map: hullT, roughness: 0.55, metalness: 0.25 }), deckM = new T.MeshStandardMaterial({ map: deckT, roughness: 0.85 });
-  const whiteM = new T.MeshStandardMaterial({ map: bridgeT, roughness: 0.6 }), white2 = SM(0xe6e4dc, 0.6), redM = SM(0xa3261f, 0.6), blackM = SM(0x161616, 0.7), steel = SM(0x8a8f98, 0.35, 0.8), darkSteel = SM(0x3a3d44, 0.4, 0.8);
-  const craneM = new T.MeshStandardMaterial({ map: craneT, roughness: 0.5, metalness: 0.35 }), hazM = new T.MeshStandardMaterial({ map: hazT, roughness: 0.6 });
-  const glassM = new T.MeshStandardMaterial({ color: 0x1a2a3a, roughness: 0.05, metalness: 0.9, emissive: 0x3a5a7a, emissiveIntensity: 0.25 }), ropeM = SM(0x2a2a2a, 0.6, 0.6);
+  const whiteM = new T.MeshStandardMaterial({ map: bridgeT, roughness: 0.8, emissive: 0x3a2000, emissiveIntensity: 0.15 }), white2 = SM(0x5a3a22, 0.85), redM = SM(0x7a1f14, 0.7), blackM = SM(0x161412, 0.7), steel = SM(0x6a4a2c, 0.85), darkSteel = SM(0x2a2622, 0.5, 0.7), goldM = SM(0xc8952e, 0.35, 0.8);
+  const craneM = new T.MeshStandardMaterial({ map: craneT, roughness: 0.8 }), hazM = new T.MeshStandardMaterial({ map: hazT, roughness: 0.6 });
+  const glassM = new T.MeshStandardMaterial({ color: 0x3a2a10, roughness: 0.3, emissive: 0xffb050, emissiveIntensity: 0.7 }), ropeM = SM(0xa08a60, 0.9);
   // せんたい：うえから みた かたち（まるい ともと とがった へさき）を おしだす
   const sh = new T.Shape(), Q = (x, z) => [x, -z];
   sh.moveTo(...Q(-SHW, -SHL + 5)); sh.quadraticCurveTo(...Q(-SHW, -SHL), ...Q(-SHW + 5, -SHL)); sh.lineTo(...Q(SHW - 5, -SHL)); sh.quadraticCurveTo(...Q(SHW, -SHL), ...Q(SHW, -SHL + 5));
@@ -4197,27 +4208,61 @@ function buildShip() {
   for (let k = 0; k < pts.length - 1; k++) { const a = new T.Vector3(pts[k].x * 0.985, DECK_Y, -pts[k].y * 0.985), b = new T.Vector3(pts[k + 1].x * 0.985, DECK_Y, -pts[k + 1].y * 0.985); rail.push(rod(a, a.clone().setY(DECK_Y + 1.3), 0.05, 4)); for (const hy of [0.65, 1.3]) rail.push(rod(a.clone().setY(DECK_Y + hy), b.clone().setY(DECK_Y + hy), 0.04, 4)); }
   add(mergeParts(rail), white2, g, 0, 0, 0, false);
   // なまえ
-  const nameT = tex(cvs(512, 96, (c, w, h) => { c.fillStyle = '#e8e8e0'; c.font = 'bold 64px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('シティスイングごう', w / 2, h / 2); }), false);
+  const nameT = tex(cvs(512, 96, (c, w, h) => { c.fillStyle = '#e8c060'; c.font = 'bold 64px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('シティスイングごう', w / 2, h / 2); }), false);
   for (const sx2 of [-1, 1]) { const pl = add(new T.PlaneGeometry(16, 3), new T.MeshBasicMaterial({ map: nameT, transparent: true }), g, sx2 * 17, DECK_Y - 2.2, SHL - 16, false); pl.rotation.y = sx2 * (Math.PI / 2 - 0.2); }
-  // ブリッジ（いくつもの デッキ）・ウィング・えんとつ・マスト・きゅうめいボート
+  // ともの やぐら（むかしの ふねの うしろの たかい ところ）
   const BZ = -42;
   bridgeT.repeat.set(1, 1);
   add(new T.BoxGeometry(24, TOWER_Y - DECK_Y, 20), whiteM, g, 0, (TOWER_Y + DECK_Y) / 2, BZ);
-  add(new T.BoxGeometry(34, 1.2, 5), white2, g, 0, TOWER_Y - 3, BZ + 8); // ブリッジウィング
-  add(new T.BoxGeometry(22, 2.4, 0.3), glassM, g, 0, TOWER_Y - 1.8, BZ + 10.05, false); // まどガラス
-  add(new T.BoxGeometry(24.6, 0.4, 20.6), white2, g, 0, TOWER_Y + 0.2, BZ, false);
-  const fun = add(new T.CylinderGeometry(3.2, 3.8, TOWER_Y - DECK_Y + 8, 16), redM, g, 0, (TOWER_Y + DECK_Y + 8) / 2, BZ - 15); fun.scale.z = 1.4;
-  add(new T.CylinderGeometry(3.25, 3.25, 2.5, 16), blackM, g, 0, TOWER_Y + 7, BZ - 15, false).scale.z = 1.4;
-  add(new T.CylinderGeometry(0.35, 0.5, 16, 8), steel, g, 0, TOWER_Y + 8, BZ - 4);
-  const radar = new T.Group(); radar.position.set(0, TOWER_Y + 13, BZ - 4); g.add(radar); add(new T.BoxGeometry(6, 0.35, 0.6), white2, radar, 0, 0, 0, false);
-  for (const sx2 of [-1, 1]) { const lb = add(new T.SphereGeometry(1.6, 12, 8), SM(0xf06a1a, 0.5), g, sx2 * 13.4, TOWER_Y - 7, BZ - 4); lb.scale.set(0.9, 0.8, 3.2); add(new T.BoxGeometry(0.3, 3, 0.3), steel, g, sx2 * 12.6, TOWER_Y - 5.5, BZ - 7, false); add(new T.BoxGeometry(0.3, 3, 0.3), steel, g, sx2 * 12.6, TOWER_Y - 5.5, BZ - 1, false); }
+  add(new T.BoxGeometry(28, 1.0, 4), white2, g, 0, TOWER_Y - 7, BZ - 11); // うしろの バルコニー
+  add(new T.BoxGeometry(24.8, 0.5, 20.8), goldM, g, 0, TOWER_Y + 0.25, BZ, false);
+  const crail = []; for (const [x0, z0, x1, z1] of [[-12, -52, 12, -52], [12, -52, 12, -32], [-12, -52, -12, -32]]) { const A2 = new T.Vector3(x0, TOWER_Y + 0.5, z0), B2 = new T.Vector3(x1, TOWER_Y + 0.5, z1); const n = Math.round(A2.distanceTo(B2) / 1.5); for (let q = 0; q <= n; q++) crail.push(rod(A2.clone().lerp(B2, q / n), A2.clone().lerp(B2, q / n).setY(TOWER_Y + 1.6), 0.12, 6)); crail.push(rod(A2.clone().setY(TOWER_Y + 1.6), B2.clone().setY(TOWER_Y + 1.6), 0.15, 6)); }
+  add(mergeParts(crail), white2, g, 0, 0, 0, false);
+  const lantM = new T.MeshStandardMaterial({ color: 0xffd080, emissive: 0xffa030, emissiveIntensity: 1.4 });
+  for (const sx2 of [-1, 1]) { add(new T.CylinderGeometry(0.5, 0.7, 1.6, 8), lantM, g, sx2 * 11, TOWER_Y + 3, BZ - 9, false); add(new T.ConeGeometry(0.8, 0.8, 8), goldM, g, sx2 * 11, TOWER_Y + 4.2, BZ - 9, false); add(new T.CylinderGeometry(0.08, 0.08, 2.4, 4), darkSteel, g, sx2 * 11, TOWER_Y + 1.2, BZ - 9, false); } // ランタン
+  // マストと ほ（2ほん）・ロープ
+  const sailT = tex(cvs(64, 64, (c, w, h) => { c.fillStyle = '#efe4c8'; c.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 8) { c.fillStyle = 'rgba(120,90,50,0.15)'; c.fillRect(x, 0, 1, h); } speckle(c, w, h, 300, 0.06); }));
+  const sailM = new T.MeshStandardMaterial({ map: sailT, roughness: 0.95, side: T.DoubleSide });
+  const shrouds = [];
+  const sail = (w, h, x, y, z, bulge) => { const sg = new T.PlaneGeometry(w, h, 10, 6), pa = sg.attributes.position; for (let i = 0; i < pa.count; i++) { const u = pa.getX(i) / w * 2, v = pa.getY(i) / h + 0.5; pa.setZ(i, Math.sin(v * Math.PI) * bulge * (1 - u * u * 0.35)); } sg.computeVertexNormals(); return add(sg, sailM, g, x, y, z); };
+  const mast = (mz, y0, H, yards, bx = SHW - 0.8, by = DECK_Y + 1) => {
+    add(new T.CylinderGeometry(0.45, 0.85, H, 12), steel, g, 0, y0 + H / 2, mz);
+    add(new T.CylinderGeometry(1.6, 1.6, 0.4, 12), white2, g, 0, y0 + H * 0.62, mz, false); // みはりだい
+    let prevY = null, prevW = 0;
+    for (const [yh, yw] of yards) {
+      const yy = y0 + yh; add(new T.CylinderGeometry(0.22, 0.22, yw, 8), steel, g, 0, yy, mz, false).rotation.z = Math.PI / 2; // ヤード
+      if (prevY !== null) sail((prevW + yw) / 2 * 0.95, yy - prevY - 0.6, 0, (yy + prevY) / 2, mz + 0.4, 1.6);
+      prevY = yy; prevW = yw;
+    }
+    const top = new T.Vector3(0, y0 + H * 0.62, mz);
+    for (const sx2 of [-1, 1]) for (let q = -2; q <= 2; q++) shrouds.push(rod(new T.Vector3(sx2 * bx, by, mz + q * 1.6), top.clone().setX(sx2 * 0.8), 0.05, 4));
+    shrouds.push(rod(new T.Vector3(0, y0 + H, mz), mz > -20 ? new T.Vector3(0, DECK_Y + 9, SHL + 26) : new T.Vector3(0, DECK_Y + 1, -SHL + 2), 0.05, 4));
+    return new T.Vector3(0, y0 + H, mz);
+  };
+  // ほは むかしの ふねの「よこほ」：したから うえへ だんだん ちいさく
+  const mainTop = mast(-14, DECK_Y, 50, [[14, 30], [27, 25], [38, 19], [46, 12]]);
+  mast(BZ - 2, TOWER_Y, 26, [[7, 18], [16, 14], [23, 9]], 11.6, TOWER_Y + 1.6);
+  add(mergeParts(shrouds), ropeM, g, 0, 0, 0, false);
+  // バウスプリット（へさきの ぼう）と さきの かざり
+  add(rod(new T.Vector3(0, DECK_Y + 0.5, SHL + 4), new T.Vector3(0, DECK_Y + 9, SHL + 26), 0.6, 10), steel, g);
+  const fh = add(new T.SphereGeometry(1.4, 12, 10), goldM, g, 0, DECK_Y - 1.5, SHL + 11); fh.scale.set(0.7, 1, 1.3);
+  // はた（なみうつ）
+  const radar = new T.Group(); radar.position.copy(mainTop); g.add(radar);
+  const flagG = new T.PlaneGeometry(6, 3, 8, 1); flagG.translate(3, 1.5, 0);
+  add(flagG, new T.MeshStandardMaterial({ color: 0xb8241a, side: T.DoubleSide, roughness: 0.9 }), radar, 0, 0, 0, false).rotation.y = Math.PI / 2;
+  // こぶね（むかしの ボート）
+  for (const sx2 of [-1, 1]) { const lb = add(new T.SphereGeometry(1.6, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), steel, g, sx2 * 13.4, TOWER_Y - 7, BZ - 4); lb.scale.set(1, 0.8, 3.2); add(new T.BoxGeometry(0.3, 3, 0.3), darkSteel, g, sx2 * 12.6, TOWER_Y - 5.5, BZ - 7, false); add(new T.BoxGeometry(0.3, 3, 0.3), darkSteel, g, sx2 * 12.6, TOWER_Y - 5.5, BZ - 1, false); }
+  // たいほう（かんぱんの りょうがわ）
+  const canM = SM(0x1e1c1a, 0.4, 0.8);
+  for (const sx2 of [-1, 1]) for (const cz of [8, 16, 46, 54]) { add(new T.BoxGeometry(1.8, 0.9, 2.2), white2, g, sx2 * (SHW - 3), DECK_Y + 0.45, cz); for (const wz of [-0.8, 0.8]) for (const wx of [-0.7, 0.7]) add(new T.CylinderGeometry(0.4, 0.4, 0.25, 10), darkSteel, g, sx2 * (SHW - 3) + wx, DECK_Y + 0.4, cz + wz, false).rotation.z = Math.PI / 2; const c = add(new T.CylinderGeometry(0.32, 0.45, 3.4, 12), canM, g, sx2 * (SHW - 2.2), DECK_Y + 1.25, cz); c.rotation.z = sx2 * Math.PI / 2; }
   // かいだん（ブリッジの うえへ）
   const steps = [];
   for (let k = 0; k < 8; k++) steps.push(boxAt(3, 2.4 * (k + 1), 2, 9, DECK_Y + 1.2 * (k + 1), -17 - k * 2));
   add(mergeParts(steps), steel, g);
   // コンテナ
   const CONT = [[-10, -22, 2, 0xb8322a], [-7.2, -22, 1, 0x2a5aa8], [-10, -8, 1, 0x2a8a4a], [-7.2, -8, 2, 0xe07a1a], [-4.4, -8, 1, 0x7a3a8a]];
-  for (const [x, z, n, c] of CONT) for (let q = 0; q < n; q++) add(new T.BoxGeometry(2.6, 2.6, 12), new T.MeshStandardMaterial({ color: c, map: contT, roughness: 0.7, metalness: 0.3 }), g, x, DECK_Y + 1.3 + q * 2.6, z);
+  const crateM = new T.MeshStandardMaterial({ map: contT, roughness: 0.85 }), barM = new T.MeshStandardMaterial({ color: 0x8a5a30, map: craneT, roughness: 0.85 });
+  for (const [x, z, n] of CONT) for (let q = 0; q < n; q++) for (let r = -1.5; r <= 1.5; r++) { if ((q + r) % 2 && q === n - 1) add(new T.CylinderGeometry(1.2, 1.2, 2.6, 12), barM, g, x, DECK_Y + 1.3 + q * 2.6, z + r * 3); else add(new T.BoxGeometry(2.6, 2.6, 2.9), crateM, g, x, DECK_Y + 1.3 + q * 2.6, z + r * 3); } // つみにの きばこと たる
   // いかり と くさり
   for (const sx2 of [-1, 1]) add(new T.TorusGeometry(0.9, 0.25, 6, 12), darkSteel, g, sx2 * (SHW - 4.5), DECK_Y - 3, SHL - 22, false).rotation.y = Math.PI / 2;
   // そうさばん（クレーンの よこ）
@@ -4312,7 +4357,8 @@ function buildShip() {
   const lad = [0.6, 2.9, 5.2, 7.5, 9].map((h, k) => ({ x: sx + SHW + 1.2, z: 10 - k * 2.4, h }));
   add(mergeParts(lad.map(l => boxAt(2.4, 1, 2.4, l.x, l.h - 0.5, l.z))), steel, world);
   scene.add(world);
-  ship = { g, world, turret, boom, tip, ropeTop, hook, mark, guide, fingers, hookRopes, rams, luff, apex, beacon, radar, console: new T.Vector3(sx - 5.5, DECK_Y, CRANE_Z - 5.5), cab: new T.Vector3(-2.5, 2.4, 3.1), ropeL: 12, grip: 0.9, flot: [], flotT: 2 };
+  const seaLife = buildSeaLife(world);
+  ship = { seaLife, g, world, turret, boom, tip, ropeTop, hook, mark, guide, fingers, hookRopes, rams, luff, apex, beacon, radar, console: new T.Vector3(sx - 5.5, DECK_Y, CRANE_Z - 5.5), cab: new T.Vector3(-2.5, 2.4, 3.1), ropeL: 12, grip: 0.9, flot: [], flotT: 2 };
   // あたり
   const B = (x, z, hw, hd, h) => ({ x, z, hw, hd, h, bh: h, park: false, type: 'ship', i: 0, j: 0 });
   extraBoxes = [B(pierX0 + pierHw, 0, pierHw, 4, 2.2), B(sx, 0, SHW, SHL, DECK_Y), B(sx, SHL + 4, SHW * 0.5, 8, DECK_Y), B(sx, BZ, 12, 10, TOWER_Y), B(sx, CRANE_Z, 3.4, 3.4, DECK_Y + 4.2)];
@@ -4328,6 +4374,132 @@ function buildShip() {
   }
 }
 function removeShipExtras() {}
+
+// ============ うみの いきもの：サメのぬし・さかな・サメの ひれ ============
+const finShapeG = (h, l) => { const s = new T.Shape(); s.moveTo(0, 0); s.quadraticCurveTo(l * 0.15, h * 0.7, -l * 0.35, h); s.quadraticCurveTo(-l * 0.25, h * 0.45, -l * 0.9, 0); s.closePath(); const g = new T.ExtrudeGeometry(s, { depth: 0.18, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 1, curveSegments: 8 }); g.translate(0, 0, -0.09); g.rotateY(-Math.PI / 2); return g; };
+function buildShark(S) {
+  const g = new T.Group(), body = new T.Group(); g.add(body);
+  const skin = new T.MeshStandardMaterial({ color: 0x4f5f6e, roughness: 0.45, metalness: 0.05, map: bellyTex, bumpMap: scaleTex, bumpScale: 0.015 });
+  const pale = new T.MeshStandardMaterial({ color: 0xe8e6dc, roughness: 0.6 });
+  const dark = new T.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.1, metalness: 0.4 }), tooth = new T.MeshStandardMaterial({ color: 0xf4f0e0, roughness: 0.35 }), gum = SM(0x8a2a2a, 0.7);
+  const add = (geo, m, par, x = 0, y = 0, z = 0, sh = true) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = sh; par.add(o); return o; };
+  add(new T.SphereGeometry(S * 0.35, 20, 14), skin, body).scale.set(1, 0.9, 3.2); // からだ（せなか）
+  add(new T.SphereGeometry(S * 0.33, 18, 12), pale, body, 0, -S * 0.08, S * 0.1).scale.set(0.96, 0.72, 2.9); // しろい おなか
+  add(new T.SphereGeometry(S * 0.26, 16, 10), skin, body, 0, S * 0.02, S * 0.95).scale.set(0.95, 0.7, 1.5); // はなさき
+  for (const sx of [-1, 1]) {
+    add(new T.SphereGeometry(S * 0.035, 10, 8), dark, body, sx * S * 0.2, S * 0.06, S * 0.98, false); // め
+    for (let q = 0; q < 5; q++) add(new T.BoxGeometry(0.04, S * 0.2, S * 0.025), dark, body, sx * S * 0.335, -S * 0.02, S * (0.55 - q * 0.07), false).rotation.x = 0.2; // えら
+    const pf = add(finShapeG(S * 0.6, S * 0.5), skin, body, sx * S * 0.28, -S * 0.18, S * 0.45); pf.rotation.set(0, 0, sx * -1.9); // むなびれ
+  }
+  add(finShapeG(S * 0.75, S * 0.6), skin, body, 0, S * 0.28, S * 0.25); // せびれ
+  add(finShapeG(S * 0.2, S * 0.18), skin, body, 0, S * 0.25, -S * 0.65, false);
+  // くち（したあごが うごく）
+  const jaw = new T.Group(); jaw.position.set(0, -S * 0.12, S * 0.8); body.add(jaw);
+  add(new T.SphereGeometry(S * 0.2, 12, 8), gum, jaw, 0, 0, S * 0.12, false).scale.set(1, 0.25, 1);
+  add(new T.SphereGeometry(S * 0.22, 14, 8), pale, jaw, 0, -S * 0.05, S * 0.12).scale.set(1, 0.3, 1.1);
+  for (let k = 0; k < 9; k++) { const a = (k / 8 - 0.5) * 2.4; add(new T.ConeGeometry(S * 0.018, S * 0.06, 4), tooth, jaw, Math.sin(a) * S * 0.18, S * 0.03, S * 0.12 + Math.cos(a) * S * 0.18, false); } // したの は
+  for (let k = 0; k < 9; k++) { const a = (k / 8 - 0.5) * 2.4; const t = add(new T.ConeGeometry(S * 0.02, S * 0.07, 4), tooth, body, Math.sin(a) * S * 0.18, -S * 0.11, S * 0.92 + Math.cos(a) * S * 0.16, false); t.rotation.x = Math.PI; } // うえの は
+  // おびれ（みかづき）：ゆらす
+  const tailG = new T.Group(); tailG.position.set(0, 0, -S * 1.05); body.add(tailG);
+  add(new T.CylinderGeometry(S * 0.12, S * 0.05, S * 0.5, 10), skin, tailG, 0, 0, -S * 0.2).rotation.x = Math.PI / 2;
+  const up = add(finShapeG(S * 0.75, S * 0.45), skin, tailG, 0, 0, -S * 0.42); up.rotation.x = -0.5;
+  const dn = add(finShapeG(S * 0.45, S * 0.35), skin, tailG, 0, 0, -S * 0.42); dn.scale.y = -1; dn.rotation.x = 0.6;
+  scene.add(g);
+  return { g, body, tailG, jaws: [jaw], heads: [], hips: [], arms: [], wings: [], legs: [], mats: [skin, pale], S, cy: 0 };
+}
+let sharkT = 45;
+function spawnShark() {
+  const b = buildShark(6), K = MON[SHARK_KIND];
+  const max = Math.round(K.hp * (1 + curIsl * 0.25));
+  const c = new T.Vector3(shipX() + SHW + 17, 0, CRANE_Z);
+  const m = Object.assign(b, { kind: SHARK_KIND, shark: true, named: true, boss: false, final: false, ally: false, max, hp: max, alive: true, isMon: true, fly: false, home: c, atkCD: 2, fire: 0, wind: 0, lunge: 0, flash: 0, hitBy: -1, ph: 0, carried: false, wander: Math.random() * 6.28, state: 'swim', breachT: 9, by: 0, bvy: 0,
+    center() { return this.cp.copy(this.g.position).addScaledVector(UP, this.state === 'swim' ? 0.4 : 0); }, cp: new T.Vector3() });
+  m.g.position.set(c.x + 10, -1.5, c.z);
+  m.bar = new T.Group(); const w = 6;
+  const bg = new T.Mesh(hpBarG, hpBgM); bg.scale.set(w, 0.35, 1); bg.renderOrder = 998; m.bar.add(bg);
+  m.fg = new T.Mesh(hpFillG, hpFgM); m.fg.position.x = -w / 2; m.fg.scale.set(w, 0.28, 1); m.fg.renderOrder = 999; m.bar.add(m.fg); m.barW = w;
+  const lb = nameSprite('サメのぬし', 0x4fd1ff); lb.position.y = 0.9; lb.scale.set(5, 1.25, 1); m.bar.add(lb);
+  scene.add(m.bar); mons.push(m);
+  splash(m.g.position, 20);
+  toast('うみに サメのぬしが あらわれた！ クレーンで つりあげて かんぱんで たおせ！');
+  return m;
+}
+function splash(p, n = 12) { for (let k = 0; k < n; k++) emitFx('gas', tmp3.set(p.x + (Math.random() - 0.5) * 4, 0.5 + Math.random(), p.z + (Math.random() - 0.5) * 4)); }
+function updateShark(m, me, dt, now) {
+  const p = m.g.position, S = m.S;
+  m.atkCD -= dt;
+  const bite = (reach) => { // かみつき：くちを あけて ためてから
+    if (m.wind > 0) { m.wind -= dt; if (m.wind <= 0) { const hp2 = tmp3.copy(p).addScaledVector(tmp4v.set(Math.sin(m.g.rotation.y), 0, Math.cos(m.g.rotation.y)), S * 0.9); if (hp2.distanceTo(me) < reach) hurt(hp2); m.lunge = 0.3; } }
+    else if (m.atkCD <= 0 && tmp3.copy(p).distanceTo(me) < reach + S * 0.8) { m.atkCD = 2.6; m.wind = 0.8; }
+  };
+  if (m.carried) { m.state = 'air'; m.body.rotation.z = Math.sin(now / 90) * 0.35; m.tailG.rotation.y = Math.sin(now / 70) * 0.8; m.jaws[0].rotation.x = 0.3 + Math.sin(now / 120) * 0.2; return; }
+  if (m.state === 'air') { // クレーンから おろされた
+    const deck = shipDeckAt(p.x, p.z);
+    if (deck !== null || !isSea(p.x, p.z)) { m.state = 'deck'; p.y = (deck !== null ? deck : Math.max(0, mtnH(p.x, p.z))) + S * 0.3; toast('サメのぬしが かんぱんで あばれてる！ いまだ、こうげき！'); for (let k = 0; k < 10; k++) emitFx('spark', p); addShake(0.5); }
+    else { m.state = 'swim'; splash(p, 20); }
+    m.body.rotation.z = 0;
+  }
+  if (m.state === 'swim') {
+    // ふねの みぎの うみを まわる（ときどき ジャンプ）
+    m.wander += dt * 0.22;
+    const tx = m.home.x + Math.cos(m.wander) * 11, tz = m.home.z + Math.sin(m.wander) * 16;
+    const swimmer = swimming && Math.hypot(pos.x - p.x, pos.z - p.z) < 30;
+    const gx = swimmer ? pos.x : tx, gz = swimmer ? pos.z : tz;
+    const dx = gx - p.x, dz = gz - p.z, d = Math.hypot(dx, dz) || 1, sp = swimmer ? 7 : 5;
+    if (d > 2) { p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; }
+    let a = Math.atan2(dx, dz) - m.g.rotation.y; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; m.g.rotation.y += a * Math.min(1, dt * 2);
+    m.breachT -= dt;
+    if (m.breachT <= 0 && m.by === 0 && !swimmer) { m.bvy = 18; m.by = 0.01; m.breachT = 10 + Math.random() * 6; splash(p, 25); }
+    if (m.by > 0) { m.bvy -= 26 * dt; m.by += m.bvy * dt; m.body.rotation.x = -m.bvy * 0.05; if (m.by <= 0) { m.by = 0; m.body.rotation.x = 0; splash(p, 30); addShake(0.2); } }
+    p.y = -0.75 - S * 0.12 + m.by + Math.sin(now / 800) * 0.1;
+    m.tailG.rotation.y = Math.sin(now / 260) * 0.35; m.body.rotation.z = Math.sin(now / 900) * 0.05;
+    if (Math.random() < dt * 3) emitFx('gas', tmp3.set(p.x + Math.sin(m.g.rotation.y) * S * 0.3, 0.5, p.z + Math.cos(m.g.rotation.y) * S * 0.3)); // せびれの なみ
+    if (swimmer) bite(2.5);
+  } else if (m.state === 'deck') {
+    // かんぱんで ばたばた：ゆっくり ちかよって かみつく
+    const dx = pos.x - p.x, dz = pos.z - p.z, d = Math.hypot(dx, dz) || 1;
+    if (d > S * 0.9 && m.wind <= 0) { const nx = p.x + dx / d * 2.2 * dt, nz = p.z + dz / d * 2.2 * dt; if (shipDeckAt(nx, nz) !== null || !isSea(nx, nz)) { p.x = nx; p.z = nz; } }
+    let a = Math.atan2(dx, dz) - m.g.rotation.y; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; m.g.rotation.y += a * Math.min(1, dt * 1.5);
+    const deck = shipDeckAt(p.x, p.z); p.y = (deck !== null ? deck : Math.max(0, mtnH(p.x, p.z))) + S * 0.3 + Math.abs(Math.sin(now / 200)) * 0.5;
+    m.body.rotation.z = Math.sin(now / 160) * 0.4; m.tailG.rotation.y = Math.sin(now / 110) * 0.9; // ばたばた
+    if (shipDeckAt(p.x, p.z) === null && isSea(p.x, p.z)) { m.state = 'swim'; splash(p, 20); }
+    bite(3);
+  }
+  const open = m.wind > 0 ? 0.6 : m.lunge > 0 ? 0.2 : 0.08;
+  m.jaws[0].rotation.x += (open - m.jaws[0].rotation.x) * Math.min(1, dt * 10);
+  if (m.lunge > 0) m.lunge -= dt;
+}
+// さかな（ときどき とびはねる）と とおくの サメの ひれ
+function buildSeaLife(world) {
+  const fishM = new T.MeshStandardMaterial({ color: 0x8fb4cc, roughness: 0.25, metalness: 0.6 }), finM = SM(0x4f5f6e, 0.5);
+  const fish = [];
+  for (let k = 0; k < 7; k++) {
+    const f = new T.Group(); const b2 = new T.Mesh(new T.SphereGeometry(0.35, 10, 8), fishM); b2.scale.set(0.5, 0.8, 2); f.add(b2);
+    const t = new T.Mesh(new T.ConeGeometry(0.3, 0.5, 4), fishM); t.position.z = -0.8; t.rotation.x = -Math.PI / 2; t.scale.x = 0.3; f.add(t);
+    f.visible = false; world.add(f); fish.push({ g: f, t: Math.random() * 6, vy: 0, dir: new T.Vector3() });
+  }
+  const fins = [];
+  for (let k = 0; k < 2; k++) { const f = new T.Mesh(finShapeG(1.8, 1.5), finM); world.add(f); fins.push({ g: f, a: Math.random() * 6, r: 60 + k * 35, sp: 0.12 + k * 0.05 }); }
+  return { fish, fins };
+}
+function updateSeaLife(sl, dt, now) {
+  const sx = shipX();
+  for (const f of sl.fish) {
+    f.t -= dt;
+    if (!f.g.visible && f.t <= 0) { // とびはねる
+      const a = Math.random() * Math.PI * 2, r = 30 + Math.random() * 60;
+      const x = sx + SHW + Math.cos(a) * r * 0.6 + 20, z = CRANE_Z + Math.sin(a) * r;
+      if (!isSea(x, z)) { f.t = 1; continue; }
+      f.g.position.set(x, 0.2, z); f.vy = 7 + Math.random() * 3; f.dir.set(Math.random() - 0.5, 0, Math.random() - 0.5).setLength(3); f.g.visible = true; splash(f.g.position, 4);
+    }
+    if (f.g.visible) {
+      f.vy -= 20 * dt; f.g.position.addScaledVector(f.dir, dt); f.g.position.y += f.vy * dt;
+      f.g.lookAt(tmp3.copy(f.g.position).add(f.dir).add(tmp4v.set(0, f.vy * 0.3, 0)));
+      if (f.g.position.y < 0) { f.g.visible = false; f.t = 2 + Math.random() * 5; splash(f.g.position, 4); }
+    }
+  }
+  for (const f of sl.fins) { f.a += f.sp * dt; const x = sx + SHW + 40 + Math.cos(f.a) * f.r * 0.6, z = CRANE_Z + Math.sin(f.a) * f.r; f.g.position.set(x, 0.1 + Math.sin(now / 700 + f.r) * 0.08, z); f.g.rotation.y = -f.a; f.g.visible = isSea(x, z); }
+}
 // ---- うみから ながれて くる アイテム ----
 function spawnFlot() {
   const sx = shipX(), k = Math.random() < 0.12 ? 2 : Math.random() < 0.5 ? 0 : 1, K = FLOT_KINDS[k];
@@ -4354,8 +4526,10 @@ function getFlot(f) {
 function surf2(x, z) { const d = shipDeckAt(x, z); return d !== null ? d : isSea(x, z) ? 0.3 : Math.max(0, mtnH(x, z)); }
 function updateShip(dt, now) {
   const s2 = ship;
-  s2.radar.rotation.y += dt * 1.2;
-  s2.beacon.material.emissiveIntensity = Math.sin(now / 180) > 0.3 ? 2.2 : 0.2;
+  updateSeaLife(s2.seaLife, dt, now);
+  if (curIsl < ISL_N && !mons.some(m => m.shark)) { sharkT -= dt; if (sharkT <= 0) { sharkT = 120; spawnShark(); } }
+  s2.radar.rotation.y = Math.sin(now / 500) * 0.35; // はたが なびく
+  s2.beacon.material.emissiveIntensity = 1.2 + Math.sin(now / 90) * 0.2 + Math.sin(now / 37) * 0.15; // ランタンの ひ
   s2.turret.rotation.y = armYaw; s2.boom.rotation.x = -armPitch;
   s2.g.updateMatrixWorld(true);
   // ゆあつシリンダーと ワイヤー
@@ -4474,7 +4648,7 @@ function findGrab() {
   let best = 7, pick = null;
   for (const f of ship.flot) if (!f.landed) { const d = Math.hypot(f.g.position.x - clawP.x, f.g.position.z - clawP.z) + Math.max(0, clawP.y - f.g.position.y - 2.5); if (d < best) { best = d; pick = { kind: 'flot', obj: f }; } }
   for (const c of crates) if (c.g.visible) { const d = c.g.position.distanceTo(clawP); if (d < best) { best = d; pick = { kind: 'crate', obj: c }; } }
-  for (const m of mons) if (m.alive && !m.final && !m.boss) { const d = m.center().distanceTo(clawP); if (d < best + m.S * 0.4) { best = d; pick = { kind: 'mon', obj: m }; } }
+  for (const m of mons) if (m.alive && !m.final && !m.boss && !(m.shark && m.state === 'deck')) { const d = m.center().distanceTo(clawP); if (d < best + m.S * 0.4) { best = d; pick = { kind: 'mon', obj: m }; } }
   for (const a of mates) { const d = tmp2.copy(a.g.position).addScaledVector(UP, 1).distanceTo(clawP); if (d < best) { best = d; pick = { kind: 'mate', obj: a }; } }
   return pick;
 }
@@ -4483,7 +4657,7 @@ function armGrab() {
   const pick = findGrab();
   if (!pick) { toast('なにも つかめなかった'); return; }
   armCarry = pick; if (pick.kind === 'mon' || pick.kind === 'flot') pick.obj.carried = true;
-  toast(pick.kind === 'mate' ? pick.obj.mateName + '「おい、はなせ！」' : pick.kind === 'flot' ? FLOT_KINDS[pick.obj.kind].n + 'を つかんだ！ かんぱんに おろそう' : 'つかんだ！');
+  toast(pick.kind === 'mate' ? pick.obj.mateName + '「おい、はなせ！」' : pick.obj.shark ? 'サメのぬしを つりあげた！ かんぱんに おろせ！' : pick.kind === 'flot' ? FLOT_KINDS[pick.obj.kind].n + 'を つかんだ！ かんぱんに おろそう' : 'つかんだ！');
 }
 function armRelease() {
   const c = armCarry; armCarry = null;
@@ -4491,6 +4665,7 @@ function armRelease() {
   const p = clawP;
   if (c.kind === 'flot') { const f = c.obj; f.carried = false; const deck = shipDeckAt(p.x, p.z); if (deck !== null || !isSea(p.x, p.z)) { f.g.position.set(p.x, (deck !== null ? deck : Math.max(0, mtnH(p.x, p.z))) + 0.8, p.z); f.landed = true; f.life = 0.4; } else f.v.set(-1.5, 0, 0); return; }
   if (c.kind === 'crate') { const deck = shipDeckAt(p.x, p.z); if (deck === null && isSea(p.x, p.z)) spawnCrate(c.obj); else c.obj.g.position.set(p.x, (deck !== null ? deck : Math.max(0, mtnH(p.x, p.z))) + 0.7, p.z); }
+  else if (c.kind === 'mon' && c.obj.shark) { c.obj.carried = false; }
   else if (c.kind === 'mon') { const m = c.obj; m.carried = false; const deck = shipDeckAt(p.x, p.z); m.g.position.set(p.x, deck !== null ? deck : Math.max(0, mtnH(p.x, p.z)), p.z); if (!m.ally) hitMon(m, 2, p); }
   else { c.obj.g.position.copy(c.obj.home); toast(c.obj.mateName + '「ひどい めに あった…」'); }
 }
@@ -4583,7 +4758,7 @@ function updateStory(dt, now) {
       const o = armCarry.obj;
       if (armCarry.kind === 'flot') { o.g.position.copy(clawP).addScaledVector(UP, -0.9); o.g.rotation.x *= 0.9; }
       else if (armCarry.kind === 'crate') o.g.position.copy(clawP).addScaledVector(UP, -1.6);
-      else if (armCarry.kind === 'mon') o.g.position.copy(clawP).addScaledVector(UP, -1.5 - (o.fly ? 0 : o.cy + o.S * 0.3));
+      else if (armCarry.kind === 'mon') o.g.position.copy(clawP).addScaledVector(UP, o.shark ? -1 - o.S * 0.3 : -1.5 - (o.fly ? 0 : o.cy + o.S * 0.3));
       else o.g.position.copy(clawP).addScaledVector(UP, -2.6);
     }
     // なかまは こちらを むく
@@ -4597,19 +4772,20 @@ function updateStory(dt, now) {
     });
   }
   // モンスター
-  if (curIsl < ISL_N && mons.filter(m => !m.ally && !m.boss).length < 6) { monRespawnT -= dt; if (monRespawnT <= 0) { monRespawnT = 20; spawnRoamer(); } }
+  if (curIsl < ISL_N && mons.filter(m => !m.ally && !m.boss && !m.shark).length < 6) { monRespawnT -= dt; if (monRespawnT <= 0) { monRespawnT = 20; spawnRoamer(); } }
   const me = tmp.copy(pos).addScaledVector(UP, 1);
   captureTarget = null; let capD = 14;
   for (const m of [...mons]) {
     if (!m.alive) continue;
     const p = m.g.position, K = MON[m.kind];
-    m.atkCD -= dt; m.fire -= dt;
-    if (!m.carried) {
+    if (m.shark) updateShark(m, me, dt, now);
+    else m.atkCD -= dt, m.fire -= dt;
+    if (!m.carried && !m.shark) {
       // ねらう あいて
       let tgt = null;
       if (m.ally) {
         let bd = 35;
-        for (const o of mons) if (o.alive && !o.ally && !o.carried) { const d = o.g.position.distanceTo(p); if (d < bd) { bd = d; tgt = o.center(); m.foe = o; } }
+        for (const o of mons) if (o.alive && !o.ally && !o.carried && !(o.shark && o.state !== 'deck')) { const d = o.g.position.distanceTo(p); if (d < bd) { bd = d; tgt = o.center(); m.foe = o; } }
         if (!tgt) { m.foe = null; tgt = tmp2.set(pos.x + Math.sin(yaw) * 4, pos.y, pos.z + Math.cos(yaw) * 4); }
       } else {
         const dp = Math.hypot(pos.x - p.x, pos.z - p.z);
@@ -4677,12 +4853,12 @@ function updateStory(dt, now) {
           vel.set(tmp3.x / hl * 8, 13, tmp3.z / hl * 8); grounded = false; hoverT = 0.25; airFlip = 0.45;
           startSlash(true); m.hitBy = slashId; hitMon(m, W.dmg, me); if (!m.alive) continue;
         }
-        if (!m.boss && !m.final && m.hp <= m.max * 0.4 && d < capD) { capD = d; captureTarget = m; }
+        if (!m.boss && !m.final && !m.shark && m.hp <= m.max * 0.4 && d < capD) { capD = d; captureTarget = m; }
       }
     }
     // みため
     if (m.flash > 0) { m.flash -= dt; for (const mt of m.mats) mt.emissive.setRGB(0.8, 0.8, 0.8); } else for (const mt of m.mats) mt.emissive.setRGB(0, 0, 0);
-    const show = m.boss || m.final || m.ally || m.hp < m.max;
+    const show = m.boss || m.final || m.ally || m.named || m.hp < m.max;
     m.bar.visible = show && m.g.position.distanceTo(pos) < 120;
     if (m.bar.visible) { m.bar.position.copy(m.center()).y += m.S * (m.fly ? 0.6 : 0.8) + 1.2; m.bar.quaternion.copy(camera.quaternion); m.fg.scale.x = m.barW * Math.max(0, m.hp) / m.max; }
   }
