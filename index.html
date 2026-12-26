@@ -112,7 +112,7 @@ canvas#gl{display:block;position:fixed;inset:0;width:100%;height:100%}
   <div class="card">
     <h1>シティスイング</h1>
     
-    <div style="display:flex;flex-direction:column;gap:12px;align-items:center"><button id="goStory" type="button">ストーリー</button><button id="go" type="button" style="background:#555268">フリー（まち）</button><div style="font-size:11px;opacity:.6">ばん 1226-2</div></div>
+    <div style="display:flex;flex-direction:column;gap:12px;align-items:center"><button id="goStory" type="button">ストーリー</button><button id="go" type="button" style="background:#555268">フリー（まち）</button><div style="font-size:11px;opacity:.6">ばん 1226-3</div></div>
     <p id="msg">よみこみちゅう…</p>
   </div>
 </div>
@@ -891,13 +891,26 @@ const J = { body, headG, uaL, laL, uaR, laR, thL, shL, thR, shR };
 scene.add(hero);
 
 // ---- 剣 ----
-let swordR = null, swordL = null;
+const _bn = new T.Vector3(), _bd = new T.Vector3();
+function setBowString(g, d) { // d：ひく ながさ（0〜0.6）
+  const b = g.userData.bow; if (!b) return; b.draw = d;
+  _bn.set(0, 0.17 + d, 0);
+  for (const [o, end] of [[b.s1, b.top], [b.s2, b.bot]]) { _bd.copy(end).sub(_bn); const l = _bd.length(); o.position.copy(_bn); o.quaternion.setFromUnitVectors(UP, _bd.divideScalar(l)); o.scale.set(1, l, 1); }
+  b.ar.visible = d > 0.05; b.ar.position.set(0, 0.17 + d - 0.45, 0); b.ar.rotation.set(0, 0, Math.PI); // やは まとの ほうへ（ローカル −y）
+}
+let swordR = null, swordL = null, bowPoseOn = false;
 function buildWeapon(w) {
   const g = new T.Group();
   if (w.kind === 'bow') {
-    const bg = new T.TorusGeometry(0.5, 0.025, 6, 20, Math.PI); bg.rotateZ(Math.PI / 2); bg.rotateY(-Math.PI / 2);
-    mesh(bg, SM(w.color, 0.6), g);
-    mesh(new T.CylinderGeometry(0.008, 0.008, 1.0, 4), SM(0xeeeeee, 0.5), g);
+    // リカーブの ゆみ：にぎりを ちゅうしんに、うえと したの リム（さきは てまえに そる）
+    const curve = new T.CatmullRomCurve3([new T.Vector3(-0.66, 0.17, 0), new T.Vector3(-0.55, 0.05, 0), new T.Vector3(-0.3, -0.07, 0), new T.Vector3(0, -0.06, 0), new T.Vector3(0.3, -0.07, 0), new T.Vector3(0.55, 0.05, 0), new T.Vector3(0.66, 0.17, 0)]);
+    mesh(new T.TubeGeometry(curve, 24, 0.022, 6, false), SM(w.color, 0.55), g);
+    const grip = mesh(new T.CylinderGeometry(0.035, 0.035, 0.16, 8), SM(0x2a1d14, 0.9), g, 0, -0.06, 0); grip.rotation.z = Math.PI / 2;
+    const strM = SM(0xeeeeee, 0.5), unit = new T.CylinderGeometry(0.006, 0.006, 1, 4); unit.translate(0, 0.5, 0);
+    const s1 = mesh(unit, strM, g), s2 = mesh(unit, strM, g);
+    const ar = new T.Group(); g.add(ar); ar.visible = false; mesh(new T.CylinderGeometry(0.012, 0.012, 0.9, 5), SM(0x8a5a32, 0.7), ar); mesh(new T.ConeGeometry(0.03, 0.1, 4), SM(0x9aa3ad, 0.3, 0.9), ar, 0, 0.5, 0); mesh(new T.BoxGeometry(0.003, 0.14, 0.07), SM(0xd94a3a, 0.8), ar, 0, -0.36, 0);
+    g.userData.bow = { s1, s2, ar, top: new T.Vector3(-0.66, 0.17, 0), bot: new T.Vector3(0.66, 0.17, 0), draw: 0 };
+    setBowString(g, 0);
     g.position.y = -0.28; g.userData.len = 0;
     return g;
   }
@@ -975,9 +988,9 @@ function buildSheaths(w) {
 function equipWeapon(id) {
   if (!WEAPONS[id]) return;
   save.weapon = id; W = WEAPONS[id];
-  if (swordR) laR.remove(swordR);
+  if (swordR && swordR.parent) swordR.parent.remove(swordR);
   if (swordL) { laL.remove(swordL); swordL = null; }
-  swordR = buildWeapon(W); laR.add(swordR);
+  swordR = buildWeapon(W); (W.kind === 'bow' ? laL : laR).add(swordR);
   if (W.dual) { swordL = buildWeapon(W); laL.add(swordL); }
   buildSheaths(W);
   if (W.arc) { arc.material.color.setHex(W.arc); arc2.material.color.setHex(W.arc); streak.material.color.setHex(W.arc); }
@@ -2318,7 +2331,10 @@ function startSlash(free) {
   else { vel.addScaledVector(fwd, 4); vel.y = Math.max(vel.y, 3); }
 }
 // ---- 弓・銃 ----
+function mergeG(list) { let n = 0; const gs = list.map(g => { const q = g.index ? g.toNonIndexed() : g; n += q.attributes.position.count; return q; }); const P = new Float32Array(n * 3), N = new Float32Array(n * 3); let o = 0; for (const q of gs) { P.set(q.attributes.position.array, o); N.set(q.attributes.normal.array, o); o += q.attributes.position.count * 3; } const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('normal', new T.BufferAttribute(N, 3)); return g; }
 const shotArrowG = new T.CylinderGeometry(0.025, 0.025, 1.0, 5), shotArrowM = SM(0x8a5a32, 0.7);
+// や：やじり と はね つき
+const shotArrowG2 = (() => { try { const a = new T.CylinderGeometry(0.02, 0.02, 0.9, 5), h = new T.ConeGeometry(0.05, 0.16, 4).translate(0, 0.52, 0), f1 = new T.BoxGeometry(0.004, 0.16, 0.09).translate(0, -0.36, 0), f2 = new T.BoxGeometry(0.09, 0.16, 0.004).translate(0, -0.36, 0); return mergeG([a, h, f1, f2]); } catch (e) { return shotArrowG; } })();
 const shotBulletG = new T.SphereGeometry(0.12, 8, 6), shotBulletM = new T.MeshBasicMaterial({ color: 0xffe08a });
 const shots = [];
 const rocketG = new T.CylinderGeometry(0.1, 0.1, 0.7, 8), rocketM = new T.MeshBasicMaterial({ color: 0xff9a3a });
@@ -2333,25 +2349,52 @@ function explode(p, r, dmg) {
   for (const m of [...mons]) if (m.alive && !m.ally && monDist(m, p) < r) hitMon(m, dmg, null);
   for (const c of crates) if (c.g.visible && c.g.position.distanceTo(p) < r) openCrate(c);
 }
-let shootT = 0, shootCD = 0, shootFace = 0;
+let shootT = 0, shootCD = 0, shootFace = 0, bowDraw = 0, shootDur = 0.28;
+const bowTgt = new T.Vector3();
+// うつ あいて：カメラの むきに ちかい てき（ねらいの マークと おなじ）
+function pickShot() {
+  let bd = 140, be = null;
+  for (const e of [...enemies, ...giants, ...dragons, ...mons.filter(m => !m.ally)]) {
+    if (!e.alive) continue;
+    tmp3.copy(tpos(e)).sub(camera.position);
+    const d = tmp3.length();
+    if (d < bd && tmp3.dot(aimDir) / d > 0.82) { bd = d; be = e; }
+  }
+  return be;
+}
+let sightEl = null; const sightV = new T.Vector3();
+let sightX = innerWidth / 2, sightY = innerHeight / 2;
+function updateSight(dt) {
+  sightEl = sightEl || document.getElementById('sight'); if (!sightEl) return;
+  const on = !!(W.kind && running && !paused && !armMode);
+  sightEl.style.display = on ? 'block' : 'none';
+  if (!on) return;
+  const be = pickShot();
+  if (be) sightV.copy(tpos(be)); else sightV.copy(camera.position).addScaledVector(aimDir, 120);
+  sightV.project(camera);
+  const tx = (sightV.x * 0.5 + 0.5) * innerWidth, ty = (-sightV.y * 0.5 + 0.5) * innerHeight;
+  const k = 1 - Math.exp(-dt * 18); sightX += (tx - sightX) * k; sightY += (ty - sightY) * k; // すこし なめらかに すいつく
+  const sc = be ? 1 + Math.sin(performance.now() / 120) * 0.06 : 0.8;
+  sightEl.style.transform = `translate(${sightX}px,${sightY}px) scale(${sc})`;
+  const col = be ? '#ff3a4a' : '#ffffff';
+  document.getElementById('sightC').setAttribute('stroke', col); document.getElementById('sightT').setAttribute('stroke', col); document.getElementById('sightD').setAttribute('fill', col);
+  sightEl.style.opacity = be ? 1 : 0.7;
+}
 const shotO = new T.Vector3(), shotD = new T.Vector3();
 function shoot(target) {
-  if (shootCD > 0) return;
-  shootCD = W.rate; shootT = 0.28;
-  laR.localToWorld(shotO.set(0, -0.3, 0));
-  if (!target) {
-    if (aimOK) target = aimPt;
-    else {
-      let bd = 140, be = null;
-      for (const e of [...enemies, ...giants, ...dragons, ...mons.filter(m => !m.ally)]) {
-        if (!e.alive) continue;
-        tmp3.copy(tpos(e)).sub(camera.position);
-        const d = tmp3.length();
-        if (d < bd && tmp3.dot(aimDir) / d > 0.82) { bd = d; be = e; }
-      }
-      target = be ? tpos(be) : tmp3.copy(camera.position).addScaledVector(aimDir, 120);
-    }
+  if (shootCD > 0 || bowDraw > 0) return;
+  if (!target) { const be = pickShot(); target = be ? tpos(be) : tmp3.copy(camera.position).addScaledVector(aimDir, 120); }
+  if (W.kind === 'bow') {
+    // ゆみ：まず つるを ひいて から はなす
+    bowTgt.copy(target); bowDraw = 0.24; shootDur = 0.7; shootT = shootDur; shootCD = W.rate + 0.24;
+    shotD.copy(target).sub(pos).normalize(); shootFace = Math.atan2(-shotD.x, -shotD.z);
+    return;
   }
+  shootCD = W.rate; shootDur = 0.28; shootT = shootDur;
+  fire(target);
+}
+function fire(target) {
+  if (W.kind === 'bow' && swordR) swordR.localToWorld(shotO.set(0, 0.05, 0)); else laR.localToWorld(shotO.set(0, -0.3, 0));
   shotD.copy(target).sub(shotO).normalize();
   shootFace = Math.atan2(-shotD.x, -shotD.z);
   const arrow = W.kind === 'bow';
@@ -2359,7 +2402,7 @@ function shoot(target) {
   for (let q = 0; q < n; q++) {
     let s = shots.find(o => o.life <= 0);
     if (!s) { s = { m: new T.Mesh(), v: new T.Vector3(), life: 0, dmg: 1, blast: 0 }; scene.add(s.m); shots.push(s); }
-    s.m.geometry = arrow ? shotArrowG : W.blast ? rocketG : shotBulletG; s.m.material = arrow ? shotArrowM : W.blast ? rocketM : shotBulletM;
+    s.m.geometry = arrow ? shotArrowG2 : W.blast ? rocketG : shotBulletG; s.m.material = arrow ? shotArrowM : W.blast ? rocketM : shotBulletM;
     const d = tmp3.copy(shotD);
     if (n > 1) d.x += (Math.random() - 0.5) * W.spread * 2, d.y += (Math.random() - 0.5) * W.spread * 2, d.z += (Math.random() - 0.5) * W.spread * 2;
     d.normalize();
@@ -3655,13 +3698,24 @@ function animateHero(dt, now) {
       thL: [-0.15 + fl, 0, -0.06], shL: [-0.55, 0, 0], thR: [0.25 - fl, 0, 0.06], shR: [-1.1, 0, 0], // かたあしを すこし まげる
     });
   }
-  let spin = 0, faceNow = face;
+  let spin = 0, faceNow = face; bowPoseOn = false;
   streak.visible = false;
   if (shootT > 0 && W.kind) {
     // うつ ポーズ
     faceNow = shootFace; k = 1; swordDown = W.kind === 'gun';
-    Object.assign(P, { uaR: [1.55, 0, 0.05], laR: [0, 0, 0] });
-    if (W.kind === 'bow') Object.assign(P, { uaL: [1.45, 0, -0.25], laL: [0.5, 0, 0] });
+    if (W.kind === 'bow') {
+      // ゆみ：からだを よこに むけ、ひだりうでを まとへ まっすぐ、みぎては つるを ほおまで ひく → はなすと みぎてが うしろへ ぬける
+      const t = shootDur - shootT, dr = clamp(t / 0.24, 0, 1), drE = 1 - Math.pow(1 - dr, 2), rel = t > 0.24 ? clamp((t - 0.24) / 0.12, 0, 1) : 0;
+      faceNow = shootFace - Math.PI / 2 + 0.12; bowPoseOn = true;
+      lean = 0.04;
+      Object.assign(P, {
+        headG: [0.05, 1.35, 0],
+        uaL: [0.05, 0, -1.52], laL: [0, 0, 0],
+        uaR: [0.12 + rel * 0.1, 0, 1.25 + drE * 0.3 + rel * 0.25], laR: [1.0 + drE * 1.75 - rel * 0.9, 0, 0],
+        thL: [0.05, 0, -0.28], shL: [-0.08, 0, 0], thR: [-0.05, 0, 0.28], shR: [-0.12, 0, 0],
+      });
+      if (swordR) setBowString(swordR, rel > 0 ? Math.max(0, 0.55 * (1 - rel * 3)) : 0.55 * drE);
+    } else Object.assign(P, { uaR: [1.55, 0, 0.05], laR: [0, 0, 0], uaL: [1.2, 0, 0.25], laL: [0.4, 0, 0] }); // じゅう：りょうてで かまえる
   }
   if (slashT > 0) {
     const pr = 1 - slashT / slashDur, e = 1 - Math.pow(1 - pr, 3);
@@ -3723,7 +3777,7 @@ function animateHero(dt, now) {
   thL.position.y = thR.position.y = body.position.y - 0.02; // こしを おとすと あしの つけねも さがる
   if (swordR) swordR.rotation.x = swordDown ? -Math.PI / 2 : swordRest !== null ? swordRest : 0;
   if (swordL) swordL.rotation.x = swordDown ? -Math.PI / 2 : swordRest !== null ? swordRest : 0;
-  if (W.kind === 'bow' && swordR) swordR.rotation.x = 0;
+  if (W.kind === 'bow' && swordR) { swordR.rotation.set(0, 0, bowPoseOn ? 0 : Math.PI / 2); if (!bowPoseOn) setBowString(swordR, 0); }
   // はしって いる ときは けんを しまう（こうげき・うつ ときは だす）
   const hideW = sheathe && slashT <= 0 && shootT <= 0 && !W.kind;
   if (swordR) swordR.visible = !hideW; if (swordL) swordL.visible = !hideW;
@@ -3731,6 +3785,7 @@ function animateHero(dt, now) {
   hero.position.copy(pos);
   hero.rotation.set(0, faceNow + spin, 0, 'YXZ');
   if (swimPose && Math.hypot(vel.x, vel.z) > 0.6 && slashT <= 0) hero.rotation.x = -1.25; // クロールは からだを よこに
+  if (bowPoseOn) hero.rotation.z = -clamp(Math.asin(clamp(shotD.y, -1, 1)), -0.6, 0.6); // うえや したの まとへ ひだりかたを むける
   if (wallRun) {
     // かべがわに からだを たおす（あしが かべに つく）
     const rx = Math.cos(faceNow), rz = -Math.sin(faceNow);
@@ -5006,6 +5061,8 @@ function frame(now) {
     if (running) updateGiants(wdt, now);
     updateShots(fdt); updatePickups(fdt, now);
     shootT -= dt; shootCD -= dt; landT -= dt;
+    if (bowDraw > 0) { bowDraw -= dt; if (bowDraw <= 0) { bowDraw = 0; fire(bowTgt); } } // つるを はなす
+    updateSight(dt);
     if (running) updateDragons(wdt, now);
     if (running) updateStory(wdt, now);
   }
@@ -5056,5 +5113,7 @@ requestAnimationFrame(frame);
 }
 }
 </script>
+<div id="sight" style="position:fixed;left:0;top:0;width:54px;height:54px;margin:-27px 0 0 -27px;pointer-events:none;display:none;z-index:5">
+<svg viewBox="0 0 54 54" width="54" height="54"><g fill="none" stroke-width="3" stroke-linecap="round"><circle cx="27" cy="27" r="15" stroke="rgba(0,0,0,.45)" stroke-width="5"/><circle id="sightC" cx="27" cy="27" r="15" stroke="#fff"/><path id="sightT" d="M27 4v9M27 41v9M4 27h9M41 27h9" stroke="#fff"/></g><circle id="sightD" cx="27" cy="27" r="2.5" fill="#fff"/></svg></div>
 </body>
 </html>
