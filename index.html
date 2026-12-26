@@ -112,7 +112,7 @@ canvas#gl{display:block;position:fixed;inset:0;width:100%;height:100%}
   <div class="card">
     <h1>シティスイング</h1>
     
-    <div style="display:flex;flex-direction:column;gap:12px;align-items:center"><button id="goStory" type="button">ストーリー</button><button id="go" type="button" style="background:#555268">フリー（まち）</button><div style="font-size:11px;opacity:.6">ばん 1226-3</div></div>
+    <div style="display:flex;flex-direction:column;gap:12px;align-items:center"><button id="goStory" type="button">ストーリー</button><button id="go" type="button" style="background:#555268">フリー（まち）</button><div style="font-size:11px;opacity:.6">ばん 1226-4</div></div>
     <p id="msg">よみこみちゅう…</p>
   </div>
 </div>
@@ -175,6 +175,7 @@ const ITEMS = {
   crystal: { name: 'けっしょう', desc: 'アイテムボックスから でる こうせき', sell: 30 },
 };
 const WEAPONS = {
+  yamigiri: { name: 'よあけの そうけん', dmg: 8, radius: 10, time: 0.28, cd: 0.16, hits: 3, dual: true, len: 2.1, wid: 0.1, color: 0xd8c8ff, glow: 0x8a4aff, arc: 0xc8a8ff, fx: 'spark', note: 'やみの オウを たおした あかし。でんせつの そうけん' },
   shinwa:  { name: 'しんわの そうけん', dmg: 6, radius: 9, time: 0.3, cd: 0.18, hits: 2, dual: true, len: 1.9, wid: 0.09, color: 0xfff2c0, glow: 0xffc02a, arc: 0xffe08a, fx: 'spark', note: 'すべての しまを すくった あかし。さいきょうの そうけん' },
   dual:    { name: 'にとうりゅう', dmg: 1, radius: 5, time: 0.34, cd: 0.22, hits: 2, dual: true, len: 1.5, wid: 0.08, color: 0xe8eef5, glow: 0x000000, arc: 0x9ff3ff, note: 'りょうてに ふつうの けん。1かいで 2かい きる' },
   iron:    { name: 'てつの けん', dmg: 1, radius: 5, time: 0.38, cd: 0.28, hits: 1, len: 1.5, wid: 0.08, color: 0xe8eef5, glow: 0x000000, arc: 0x9ff3ff, note: 'はじめの けん' },
@@ -3084,9 +3085,9 @@ function renderPanel() {
   if (panelKind === 'story') { pbody.innerHTML = storyPageHTML(); return; }
   if (panelKind === 'console') {
     let c = '<div class="row" style="display:block"><div class="nm">アームを うごかす</div><div class="ds">スティックで アームを うごかし、アタックで つかむ・はなす。ジャンプで おわる</div><button class="pbtn go" style="margin-top:8px" data-a="arm">アームを うごかす</button></div>';
-    c += `<div class="sec">ふねを だす（カケラ ${shardCount()}/10）</div>`;
+    c += `<div class="sec">ふねを だす（${CH2() ? 'やみの ' : ''}カケラ ${shardCount()}/10）</div>`;
     for (let i = 0; i <= ISL_N; i++) {
-      const open = islOpen(i), st = i < ISL_N ? (save.story.shards[i] ? 'クリア・カケラ あり' : open ? 'ぬしが いる' : 'まだ いけない') : (save.story.done ? 'クリア' : open ? 'ラスボスが いる' : 'カケラを 10こ あつめると いける');
+      const open = islOpen(i), st = i < ISL_N ? (curShards()[i] ? 'クリア・カケラ あり' : open ? (CH2() ? 'やみの ぬしが いる' : 'ぬしが いる') : 'まだ いけない') : (curDone() ? 'クリア' : open ? (CH2() ? 'やみの オウが いる' : 'ラスボスが いる') : 'カケラを 10こ あつめると いける');
       c += `<div class="row"><div class="grow"><div class="nm">${ISL_NAMES[i]}${i === curIsl ? '（いま ここ）' : ''}</div><div class="ds">${st}</div></div><button class="pbtn ${open && i !== curIsl ? 'go' : 'alt'}" data-a="sail" data-k="${i}" ${open && i !== curIsl ? '' : 'disabled'}>いく</button></div>`;
     }
     pbody.innerHTML = c; return;
@@ -3134,7 +3135,7 @@ function renderPanel() {
     h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' + tabs.map(([k, n]) => `<button class="pbtn ${forgeTab === k ? '' : 'alt'}" style="min-height:36px;font-size:13px;padding:0 10px" data-a="ftab" data-k="${k}">${n}</button>`).join('') + '</div>';
     for (const id of sortWeapons(Object.keys(WEAPONS))) {
       const w = WEAPONS[id], own = save.owned.includes(id);
-      if (id === 'shinwa' && !own) continue; // ストーリーを クリアすると もらえる
+      if ((id === 'shinwa' || id === 'yamigiri') && !own) continue; // ストーリーを クリアすると もらえる
       if (forgeTab === 'own' ? !own : forgeTab !== 'all' && w.wtype !== forgeTab) continue;
       if (forgeTab === 'all' && w.wtype && !own && w.tier > 0 && !save.owned.includes('w_' + w.wtype + '_' + (w.tier - 1)) && !canPay(w.cost)) continue; // ぜんぶ：てが とどく ものだけ（たくさん ありすぎない ように）
       const btn = own ? `<button class="pbtn ${id === save.weapon ? 'alt' : ''}" data-a="equip" data-k="${id}" ${id === save.weapon ? 'disabled' : ''}>${id === save.weapon ? 'そうびちゅう' : 'そうびする'}</button>`
@@ -3913,6 +3914,7 @@ function applyTheme(i) {
   scene.fog.color.setHex(th.fog);
   sky.material.uniforms.tint.value.setRGB(...th.sky);
   seaColor(th.sea);
+  if (CH2()) { sky.material.uniforms.tint.value.multiply(new T.Color(0.75, 0.6, 0.95)); scene.fog.color.lerp(new T.Color(0x3a2050), 0.45); seaColor(new T.Color(th.sea).lerp(new T.Color(0x2a1040), 0.4).getHex()); } // やみに つつまれた そら
 }
 function resetTheme() { ground.material.map = roadT; ground.material.needsUpdate = true; scene.fog.color.setHex(FOG); sky.material.uniforms.tint.value.setRGB(1, 1, 1); seaColor(0x1d5a86); }
 function storyMtn(x, z) {
@@ -3937,12 +3939,18 @@ function storyBld(i, j) {
 function normStory() {
   const st = save.story && typeof save.story === 'object' ? save.story : {};
   const sh = Array.isArray(st.shards) ? st.shards : [];
-  save.story = { isl: Number.isInteger(st.isl) ? clamp(st.isl, 0, ISL_N) : 0, shards: Array.from({ length: ISL_N }, (_, k) => sh[k] === true), done: st.done === true, intro: st.intro === true };
+  const sh2 = Array.isArray(st.shards2) ? st.shards2 : [];
+  save.story = { isl: Number.isInteger(st.isl) ? clamp(st.isl, 0, ISL_N) : 0, shards: Array.from({ length: ISL_N }, (_, k) => sh[k] === true), done: st.done === true, intro: st.intro === true, shipLv: st.shipLv || 1,
+    ch: st.ch === 2 ? 2 : 1, shards2: Array.from({ length: ISL_N }, (_, k) => sh2[k] === true), done2: st.done2 === true, intro2: st.intro2 === true };
   if (!Array.isArray(save.allies)) save.allies = [];
 }
 normStory();
-const shardCount = () => save.story.shards.filter(Boolean).length;
-const islOpen = i => i === 0 || (i < ISL_N ? save.story.shards[i - 1] || save.story.shards[i] : shardCount() >= ISL_N);
+// だい2しょう：やみの カケラを あつめなおす
+const CH2 = () => save.story.ch === 2;
+const curShards = () => CH2() ? save.story.shards2 : save.story.shards;
+const curDone = () => CH2() ? save.story.done2 : save.story.done;
+const shardCount = () => curShards().filter(Boolean).length;
+const islOpen = i => i === 0 || (i < ISL_N ? curShards()[i - 1] || curShards()[i] : shardCount() >= ISL_N);
 
 // ---- モンスター 15しゅるい ＋ ラスボス ----
 const MON = [
@@ -4099,13 +4107,15 @@ function buildMon(kind, scale) {
 }
 const mons = [];
 let curIsl = 0, monRespawnT = 0, allyKind = null, captureTarget = null, captureCD = 0;
-function monName(m) { return (m.final ? '' : m.boss ? 'ぬし ' : '') + MON[m.kind].n; }
+function monName(m) { return (m.dark ? 'やみの ' : '') + (m.final ? (m.dark ? 'オウ' : '') : m.boss ? 'ぬし ' : '') + (m.final && m.dark ? '' : MON[m.kind].n); }
 function makeMon(kind, x, z, opt = {}) {
   const boss = !!opt.boss, final = kind === FINAL_KIND, ally = !!opt.ally;
-  const b = buildMon(kind, boss ? 2.2 : ally ? 0.85 : 1);
+  const dark = STORY && CH2() && !ally;
+  const b = buildMon(kind, (boss ? 2.2 : ally ? 0.85 : 1) * (dark && final ? 1.35 : 1));
   const K = MON[kind];
-  const max = final ? Math.round(K.hp * 0.7) : Math.max(2, Math.round(K.hp * 0.65 * (boss ? 3.5 : 1) * (1 + curIsl * 0.1)));
-  const m = Object.assign(b, { kind, boss, final, ally, max, hp: max, alive: true, isMon: true, fly: !!K.fly, home: new T.Vector3(x, 0, z), atkCD: 1.5, fire: 4, wind: 0, lunge: 0, flash: 0, hitBy: -1, ph: Math.random() * 6, carried: false, wander: Math.random() * 6.28,
+  const max = Math.round((final ? Math.round(K.hp * 0.7) : Math.max(2, Math.round(K.hp * 0.65 * (boss ? 3.5 : 1) * (1 + curIsl * 0.1)))) * (dark ? 1.5 : 1));
+  if (dark) for (const mt of b.mats) { mt.color.multiplyScalar(0.55).offsetHSL(0.05, 0, 0); mt.emissive.setHex(0x4a1070); mt.emissiveIntensity = 0.35; } // やみに そまった からだ
+  const m = Object.assign(b, { dark, kind, boss, final, ally, max, hp: max, alive: true, isMon: true, fly: !!K.fly, home: new T.Vector3(x, 0, z), atkCD: 1.5, fire: 4, wind: 0, lunge: 0, flash: 0, hitBy: -1, ph: Math.random() * 6, carried: false, wander: Math.random() * 6.28,
     center() { return this.cp.copy(this.g.position).addScaledVector(UP, this.fly ? 0 : this.cy); }, cp: new T.Vector3() });
   m.g.position.set(x, final ? MTN_H + 40 : m.fly ? 12 : Math.max(0, mtnH(x, z)), z);
   // たいりょくの バーと なまえ
@@ -4135,11 +4145,11 @@ function killMon(m) {
   burst(m.center(), [MON[m.kind].c, MON[m.kind].c2, 0xffffff], m.boss || m.final ? 30 : 14, m.boss || m.final ? 30 : 18);
   const K = MON[m.kind];
   if (m.shark) { save.gold += 300; save.items.crystal += 3; save.items.hipotion++; toast('サメのぬしを たおした！ 300ゴールド・けっしょう×3・とくせい かいふくやく'); score += 15; kills++; sharkT = 150; persist(); dropMon(m); return; }
-  if (m.final) { dropMon(m); save.story.done = true; persist(); setTimeout(storyEnding, 900); return; }
+  if (m.final) { dropMon(m); if (CH2()) { save.story.done2 = true; persist(); setTimeout(storyEnding2, 900); } else { save.story.done = true; persist(); setTimeout(storyEnding, 900); } return; }
   if (m.boss) {
-    save.story.shards[curIsl] = true; save.gold += 200; save.items.crystal += 2;
+    curShards()[curIsl] = true; save.gold += CH2() ? 350 : 200; save.items.crystal += CH2() ? 3 : 2;
     const n = shardCount();
-    toast(`ぬし ${K.n}を たおした！ カケラを てにいれた（${n}/10）`);
+    toast(`${monName(m)}を たおした！ ${CH2() ? 'やみの ' : ''}カケラを てにいれた（${n}/10）`);
     if (n >= ISL_N) setTimeout(() => toast('カケラが そろった！ ふねで さいごの しまへ いける'), 2500);
     else setTimeout(() => toast('ふねで つぎの しまへ いけるように なった'), 2500);
   } else {
@@ -4478,7 +4488,7 @@ function buildShip() {
 function removeShipExtras() {}
 let ship_glow = null;
 const barMat = () => new T.MeshStandardMaterial({ color: 0x8a5a30, map: craneT, roughness: 0.85 });
-function shipLevel() { return Math.min(4, 1 + Math.floor(shardCount() / 3)); }
+function shipLevel() { const n = save.story.shards.filter(Boolean).length + save.story.shards2.filter(Boolean).length; return Math.min(6, 1 + Math.floor(n / 3)); }
 
 // ============ うみの いきもの：サメのぬし・さかな・サメの ひれ ============
 const finShapeG = (h, l) => { const s = new T.Shape(); s.moveTo(0, 0); s.quadraticCurveTo(l * 0.15, h * 0.7, -l * 0.35, h); s.quadraticCurveTo(-l * 0.25, h * 0.45, -l * 0.9, 0); s.closePath(); const g = new T.ExtrudeGeometry(s, { depth: 0.18, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 1, curveSegments: 8 }); g.translate(0, 0, -0.09); g.rotateY(-Math.PI / 2); return g; };
@@ -4734,12 +4744,12 @@ function storyArrive(i) {
   crates.forEach(spawnCrate); pickups.forEach(spawnPickup);
   bullets.forEach(b2 => { b2.life = 0; b2.m.visible = false; });
   if (i < ISL_N) {
-    if (!save.story.shards[i]) { const [x, z] = islSpot(i, ISL_R * 0.3, ISL_R * 0.55); makeMon(ISL_MON[i][1], x, z, { boss: true }); }
+    if (!curShards()[i]) { const [x, z] = islSpot(i, ISL_R * 0.3, ISL_R * 0.55); makeMon(ISL_MON[i][1], x, z, { boss: true }); }
     for (let k = 0; k < 6; k++) spawnRoamer();
-  } else if (!save.story.done) makeMon(FINAL_KIND, islC(ISL_N), 0);
+  } else if (!curDone()) makeMon(FINAL_KIND, islC(ISL_N), 0);
   if (allyKind !== null) summonAlly(allyKind);
   camInit = false;
-  toast(ISL_NAMES[i] + (i < ISL_N ? (save.story.shards[i] ? '（クリアずみ）' : '　ぬしを たおして カケラを てにいれよう') : '　やまの てっぺんへ！'));
+  toast((CH2() ? 'やみの せかい　' : '') + ISL_NAMES[i] + (i < ISL_N ? (curShards()[i] ? '（クリアずみ）' : CH2() ? '　やみの ぬしを たおせ' : '　ぬしを たおして カケラを てにいれよう') : '　やまの てっぺんへ！'));
 }
 function sailTo(i) {
   if (!islOpen(i)) return;
@@ -4780,21 +4790,29 @@ function shipDeckAt(x, z) { for (const b of extraBoxes) if (Math.abs(x - b.x) < 
 const MATE_TALKS = {
   'ごじょう': () => {
     const n = shardCount();
+    if (CH2()) {
+      if (save.story.done2) return ['やみの オウまで たおすなんて…きみは ほんとうに すごいよ', 'この せかいは もう だいじょうぶ。ありがとう'];
+      if (n < ISL_N) return [`やみの カケラは ${n}こ。ぬしたちは まえより ずっと つよい`, 'からだが むらさきに ひかってる やつは やみの ちからを うけてる。きを つけて', 'ショップで かいふくやくを かっておくと いいよ'];
+      return ['やみの カケラが そろった！', 'さいごの しまの やまの うえに、やみの オウが まってる。いこう！'];
+    }
     if (save.story.done) return ['ほんとうに やったんだね。きみは さいこうだよ', 'さて、つぎは どこへ いこうか'];
     if (n === 0) return ['やあ、めが さめた？ ぼくは ごじょう。きみと おなじで、なぞの いきものに つれて こられたんだ', 'この せかいには 10の しまが あって、それぞれに「ぬし」が いるらしい', 'ぬしを たおすと カケラが もらえる。まずは この しまの ぬしを さがそう', 'この ふねは ぼくたちの アジトせん。まんなかに ショップと こうぼうが あるから つかってね', 'ぬしを たおして いくと、アジトせんも レベルアップして にぎやかに なるよ'];
     if (n < ISL_N) return [`カケラは ${n}こ。いい ちょうしだね`, `のこり ${ISL_N - n}こ。ふねの きかいで つぎの しまへ いけるよ`, 'むりは しないでね。あぶなく なったら ふねに もどっておいで'];
     return ['カケラが ぜんぶ そろった！', 'さいごの しまには きょだいな やまが ある。てっぺんで まってるのは…たぶん ぼくらを つれて きた やつだ'];
   },
   'ドブカス': () => {
+    if (CH2()) return save.story.done2 ? ['へっ、ほんとうに やりやがった。あいぼう、さいこうだぜ'] : ['やみの きりの せいで、ふねの きかいも ちょうしが わるいぜ', 'だが クレーンは うごく。うみの おたからで ぶきを きたえな', 'こうぼうで いちばん いい ぶきを つくって おけよ。やみの ぬしは かたいぜ'];
     if (save.story.done) return ['へっ、やるじゃねえか。みなおしたぜ'];
     return ['おう、オレは ドブカス。この ふねの きかいは オレに まかせな', 'うしろの やぐらの うえに クレーンが ある。かいだんで のぼって、そうさばんから うんてんせきに のれるぜ', 'うみから たるや はこが ながれて くる。クレーンで つかんで かんぱんに おろせば おたからだ', 'たまに たからばこも ながれて くるぜ。みのがすなよ', 'スティックで まわして のばす、アタックで つかむ。なんでも つかめるが…オレたちを つかむのは やめろよ', 'あと、よわった モンスターの ちかくで「つかまえる」を おせば なかまに できる。べんりだぜ'];
   },
   'すくな': () => {
+    if (CH2()) return save.story.done2 ? ['…よく やった。おまえは ほんものだ'] : ['…やみの オウか。おもしろい', 'やみの ぬしは ためが ながい。くちを あけたら すぐ よけろ', 'そらから しかけろ。じめんで まともに うけるな'];
     if (save.story.done) return ['…ふん。おまえの かちだ。みとめて やる'];
     if (shardCount() >= ISL_N) return ['いよいよだな', 'やまの てっぺんの おおきな きに ワイヤーを かけろ。そらで たたかわなければ やつには とどかん'];
     return ['…すくなだ。なれあう つもりは ない', 'だが ひとつだけ おしえて やる。ぬしは ほかの やつらより かたい。たまも はいて くる', 'あたまを つかえ。たかい きの うえから しかければ、ゆうりに たたかえる'];
   },
   'リュウジ': () => {
+    if (CH2()) return save.story.done2 ? ['また ぼうけん しようね！ やくそくだよ'] : ['うみの いろも くらく なっちゃった…', 'でも サメの ぬしは いまも でて くるよ。たおすと おたからが いっぱい！', 'みんなで あさを とりもどそう！'];
     if (save.story.done) return ['おつかれさま！ きょうは おいわいだね'];
     return ['やあ、ぼくは リュウジ。ふねの みはりを してるんだ', 'しまごとに ようすが ぜんぜん ちがうんだよ。いわの しま、すなの しま、こおりの しま…', 'うみに おちても だいじょうぶ。およげるから、ふねまで もどって おいで'];
   },
@@ -4839,13 +4857,32 @@ const INTRO = [
 function storyEnding() {
   if (!save.owned.includes('shinwa')) save.owned.push('shinwa');
   persist();
-  showPages(['やまの てっぺんで、なぞの オウを たおした！', 'なぞの せかいに ひかりが もどって いく…', 'きみは さいきょうの ぶき「しんわの そうけん」を てに いれた！（アイテムで そうびできる）', 'ごじょう「やったね」　ドブカス「さすがだぜ」　すくな「…みとめて やる」　リュウジ「おいわいだ！」', 'おわり　――　でも ぼうけんは まだ つづく。'], null);
+  showPages(['やまの てっぺんで、なぞの オウを たおした！', 'なぞの せかいに ひかりが もどって いく…', 'きみは さいきょうの ぶき「しんわの そうけん」を てに いれた！（アイテムで そうびできる）', 'ごじょう「やったね」　ドブカス「さすがだぜ」　すくな「…みとめて やる」　リュウジ「おいわいだ！」', 'だい1しょう おわり　――　でも ぼうけんは まだ つづく…'], () => startCh2(() => storyArrive(0)));
+}
+const INTRO2 = [
+  'なぞの オウを たおして、せかいに ひかりが もどった…はずだった。',
+  'その よる、そらが まっくらに なり、しまじまが くろい きりに つつまれた。',
+  'たおれた オウの なかから でて きた のは「やみの オウ」。ほんとうの くろまくは こいつ だったのだ！',
+  'やみの ちからで、ぬしたちが もっと つよく なって もどって きた。',
+  'やみの ぬしを たおして「やみの カケラ」を 10こ あつめ、さいごの しまで やみの オウを たおせ！',
+  'だい2しょう　やみの せかい　はじまり！',
+];
+function startCh2(go) {
+  save.story.ch = 2; save.story.intro2 = true; save.story.isl = 0; persist();
+  showPages(INTRO2, go);
+}
+function storyEnding2() {
+  if (!save.owned.includes('yamigiri')) save.owned.push('yamigiri');
+  persist();
+  showPages(['やまの てっぺんで、やみの オウを たおした！', 'くろい きりが はれて、しまじまに ほんとうの あさが きた。', 'きみは でんせつの ぶき「よあけの そうけん」を てに いれた！（アイテムで そうびできる）', 'ごじょう「きみと いっしょで よかった」　ドブカス「へっ、さいこうの あいぼうだぜ」　すくな「…つぎも まけるなよ」　リュウジ「また ぼうけんしよう！」', 'だい2しょう おわり　――　つぎの ぼうけんを おたのしみに。'], null);
 }
 function startStory() {
   normStory();
   setMode(true);
   const go = () => { storyArrive(save.story.isl); running = true; dead = false; };
-  if (!save.story.intro) { save.story.intro = true; persist(); showPages(INTRO, go); } else go();
+  if (!save.story.intro) { save.story.intro = true; persist(); showPages(INTRO, go); }
+  else if (save.story.done && !CH2()) startCh2(go); // ストーリーを クリアしたら つづきへ
+  else go();
 }
 function startFree() {
   const was = STORY;
@@ -4971,7 +5008,7 @@ function updateStory(dt, now) {
   }
   const showCap = !!captureTarget && running && !paused;
   if (showCap !== updateStory.cap) { updateStory.cap = showCap; $('capt').style.display = showCap ? 'grid' : 'none'; }
-  $('storyHud').textContent = ISL_NAMES[curIsl] + '　カケラ ' + shardCount() + '/10　アジトせん Lv' + shipLevel();
+  $('storyHud').textContent = (CH2() ? 'だい2しょう　' : '') + ISL_NAMES[curIsl] + '　' + (CH2() ? 'やみの ' : '') + 'カケラ ' + shardCount() + '/10　アジトせん Lv' + shipLevel();
 }
 
 // ============ リセットと開始 ============
